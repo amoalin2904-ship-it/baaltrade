@@ -1,0 +1,5 @@
+__pycache__/
+.pytest_cache/
+alerts_state.json*
+data/
+data15/

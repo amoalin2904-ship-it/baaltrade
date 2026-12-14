@@ -1,0 +1,120 @@
+import numpy as np
+import pandas as pd
+
+from smc_scanner.config import Params
+from smc_scanner.data import load_csv, synthetic
+from smc_scanner.engine import backtest_symbol, simulate
+from smc_scanner.smc import detect_setups, find_swings, market_structure, mirror
+
+P = Params()
+
+
+def test_swings_basic():
+    h = np.array([1, 2, 3, 5, 3, 2, 1, 2, 3, 4], float)
+    l = h - 0.5
+    sh, sl = find_swings(h, l, 2)
+    assert list(np.flatnonzero(sh)) == [3]
+    assert list(np.flatnonzero(sl)) == [6]
+
+
+def test_structure_break_kinds():
+    df = synthetic("X", 3000, seed=3)
+    st = market_structure(df, 3)
+    assert st.events, "expected structure breaks"
+    t = 0
+    for _, d, kind, _, _ in st.events:
+        assert kind == ("BOS" if t == d else "CHoCH")
+        t = d
+
+
+def test_mirror_symmetry():
+    df = synthetic("X", 3000, seed=5)
+    a = {(s["idx"], s["direction"]) for s in detect_setups(df, P)}
+    b = {(s["idx"], "LONG" if s["direction"] == "SHORT" else "SHORT")
+         for s in detect_setups(mirror(df), P)}
+    assert a == b and a
+
+
+def test_no_lookahead():
+    """Setups found on a truncated history must be identical on the full history."""
+    df = synthetic("X", 5000, seed=11)
+    full = {(s["idx"], s["direction"]): s for s in detect_setups(df, P)}
+    for cut in (2500, 3300, 4100):
+        part = detect_setups(df.iloc[:cut], P)
+        assert part
+        for s in part:
+            f = full[(s["idx"], s["direction"])]
+            for k in ("entry", "sl", "tp", "score"):
+                assert np.isclose(s[k], f[k]), (cut, k, s[k], f[k])
+
+
+def test_setup_geometry():
+    df = synthetic("X", 6000, seed=2)
+    for s in detect_setups(df, P):
+        if s["direction"] == "LONG":
+            assert s["sl"] < s["entry"] < s["tp"]
+        else:
+            assert s["sl"] > s["entry"] > s["tp"]
+        assert s["rr"] >= P.min_rr - 1e-9
+
+
+def _bars(rows):
+    idx = pd.date_range("2024-01-01", periods=len(rows), freq="1h", tz="UTC")
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close"], index=idx)
+
+
+def test_simulate_win_loss_and_same_bar_rule():
+    s = dict(idx=0, direction="LONG", entry=100.0, sl=99.0, tp=103.0)
+    win = _bars([[101, 101, 101, 101], [101, 101, 99.8, 100.5], [100.5, 103.2, 100.4, 103]])
+    assert simulate(win, s, P)["status"] == "win"
+    assert np.isclose(simulate(win, s, P)["r"], 3.0)
+    both = _bars([[101, 101, 101, 101], [101, 101, 99.8, 100.5], [100.5, 103.5, 98.5, 101]])
+    assert simulate(both, s, P)["status"] == "loss"      # conservative
+    missed = _bars([[101, 101, 101, 101], [101, 103.1, 100.5, 103]])
+    assert simulate(missed, s, P)["status"] == "missed"
+    short = dict(idx=0, direction="SHORT", entry=100.0, sl=101.0, tp=97.0)
+    sw = _bars([[99, 99, 99, 99], [99, 100.2, 99, 99.5], [99.5, 99.6, 96.8, 97]])
+    r = simulate(sw, short, P, cost=0.1)
+    assert r["status"] == "win" and np.isclose(r["r"], 2.9)
+
+
+def test_backtest_runs_and_csv_roundtrip(tmp_path):
+    df = synthetic("EURUSD", 4000, seed=7)
+    t = backtest_symbol("EURUSD", df, P)
+    assert set(t.status) <= {"win", "loss", "timeout"}
+    assert (t.time.diff().dropna() > pd.Timedelta(0)).all()
+    f = tmp_path / "EURUSD.csv"
+    df.rename_axis("time").reset_index().to_csv(f, index=False)
+    back = load_csv(str(f), "1h")
+    assert np.allclose(back.close.values, df.close.values)
+
+
+def test_mt5_export_with_broker_clock_and_alias(tmp_path):
+    from smc_scanner.data import load_dir
+    df = synthetic("x", 2000, "15m", seed=4, start_price=20000.0)
+    server = (df.index.tz_convert("America/New_York") + pd.Timedelta(hours=7)).tz_localize(None)
+    out = pd.DataFrame({"<DATE>": server.strftime("%Y.%m.%d"), "<TIME>": server.strftime("%H:%M:%S"),
+                        "<OPEN>": df.open.values, "<HIGH>": df.high.values, "<LOW>": df.low.values,
+                        "<CLOSE>": df.close.values, "<TICKVOL>": 1, "<VOL>": 0, "<SPREAD>": 5})
+    out.to_csv(tmp_path / "USTEC_M15.csv", sep="\t", index=False)
+    got = load_dir(str(tmp_path), ["NAS100"], "15m", "ny-close")["NAS100"]
+    assert (got.index == df.index).all()
+    assert np.allclose(got.close.values, df.close.values)
+
+
+def test_alerts_new_then_followups_once():
+    from smc_scanner.alerts import check
+    df = synthetic("EURUSD", 5000, seed=21)
+    setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
+    sent_new, sent_upd, state = 0, 0, {}
+    start = setups[0]["idx"] + 1
+    for end in range(start, start + 1500, 3):     # replay history as if live, one check per 3 bars
+        for title, _ in check({"EURUSD": df.iloc[:end]}, P, state, "B", lookback=3,
+                              track_bars=10_000):
+            if title.startswith(("BUY", "SELL")):
+                sent_new += 1
+            else:
+                sent_upd += 1
+    assert sent_new > 0 and sent_upd > 0
+    # re-checking the same data never repeats an alert
+    assert check({"EURUSD": df.iloc[:end]}, P, state, "B", lookback=3, track_bars=10_000) == []
