@@ -3,13 +3,18 @@
 
     ALERT <id> <sym> <kind> <dir> <level>: <note> | hit <price> at <HH:MM> UTC
     SETUP <sym> <DIR> <grade> <score> entry <e> stop <s> target <t> | formed <time>
+    GHFAIL <slot>: <why>      (the hourly GitHub alert run could not be started)
 
 Reads out/alerts.json (re-read when it changes), remembers fired alerts in out/fired.json.
 Gold is checked on GC=F plus the spot basis; NAS100/US30 on the real-time cash indices.
+
+Fallback for GitHub's own cron: at :05 each hour this also starts the "SMC alerts" workflow
+(new setups and follow-ups to Telegram) unless GitHub itself ran it in the last 70 minutes.
 """
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -25,6 +30,8 @@ from smc_scanner.radar import CASH, live_offsets, scan_symbol  # noqa: E402
 OUT = ROOT / "out"
 RULES, FIRED, SEEN = OUT / "alerts.json", OUT / "fired.json", OUT / "seen.json"
 EVERY = 60
+REPO, WORKFLOW = "amoalin2904-ship-it/baaltrade", "455234884"
+DISPATCHED = OUT / "dispatched.json"
 
 
 def jload(path, default):
@@ -68,6 +75,34 @@ def poll(cfg, fired):
             print(f"ALERT {r['id']} {sym} {r['kind']} {r['trig']} {r['level']}: {r['note']} | hit {px:.5g} at {hit.index[0]:%H:%M} UTC", flush=True)
 
 
+def gh(*args):
+    try:
+        return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 1, "", "timed out")
+
+
+def dispatch(sent, now):
+    """Start the hourly alert workflow once per hour, unless GitHub's own schedule did it."""
+    slot = now.floor("h").isoformat()
+    if sent.get("slot") == slot:
+        return
+    r = gh("api", f"repos/{REPO}/actions/runs?event=schedule&per_page=1",
+           "--jq", ".workflow_runs[0].created_at // empty")
+    if r.returncode == 0 and r.stdout.strip() and now - pd.Timestamp(r.stdout.strip()) < pd.Timedelta(minutes=70):
+        sent.update(slot=slot, how="github schedule is running")
+        return
+    r = gh("api", "-X", "POST", f"repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches", "-f", "ref=main")
+    if r.returncode == 0:
+        sent.update(slot=slot, how="dispatched", at=now.isoformat(), fails=0)
+        return
+    n = sent.get("fails", 0) + 1 if sent.get("fail_slot") == slot else 1
+    sent.update(fail_slot=slot, fails=n)
+    if n >= 5:                                   # give up on this hour, say so once
+        sent["slot"] = slot
+        print(f"GHFAIL {slot}: {(r.stderr or r.stdout).strip()[:150]}", flush=True)
+
+
 def hourly(seen):
     p = Params()
     off = live_offsets()
@@ -88,7 +123,7 @@ def hourly(seen):
 
 
 def main():
-    fired, seen = jload(FIRED, {}), jload(SEEN, {})
+    fired, seen, sent = jload(FIRED, {}), jload(SEEN, {}), jload(DISPATCHED, {})
     last_hour = pd.Timestamp.now(tz="UTC").floor("h")
     while True:
         cfg = jload(RULES, None)
@@ -100,6 +135,9 @@ def main():
             last_hour = now.floor("h")
             hourly(seen)
             SEEN.write_text(json.dumps(seen))
+        if now.minute >= 5 and sent.get("slot") != now.floor("h").isoformat():
+            dispatch(sent, now)
+            DISPATCHED.write_text(json.dumps(sent))
         time.sleep(EVERY)
 
 
