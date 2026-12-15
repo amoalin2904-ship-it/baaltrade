@@ -33,6 +33,9 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          SMC_GOLD_BASIS: ${{ vars.SMC_GOLD_BASIS || '-22.5' }}
+          SMC_ACCOUNT_GBP: ${{ vars.SMC_ACCOUNT_GBP || '100000' }}
+          SMC_RISK_PCT: ${{ vars.SMC_RISK_PCT || '1.0' }}
         run: python -m smc_scanner alert --min-grade A ${{ inputs.test && '--test' || '' }}
       - name: Save alert memory
         if: always()
