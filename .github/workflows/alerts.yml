@@ -32,7 +32,7 @@ jobs:
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ALERT_EMAIL_TO: ${{ amoalin2904@gmail.com }}
           SMC_GOLD_BASIS: ${{ vars.SMC_GOLD_BASIS || '-22.5' }}
           SMC_ACCOUNT_GBP: ${{ vars.SMC_ACCOUNT_GBP || '100000' }}
           SMC_RISK_PCT: ${{ vars.SMC_RISK_PCT || '1.0' }}
