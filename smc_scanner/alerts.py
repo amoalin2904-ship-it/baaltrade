@@ -137,11 +137,16 @@ def notifiers_from_env() -> list:
 
 
 # ---------------------------------------------------------------- messages
-def _f(sym, x):
-    return f"{x:.{price_decimals(sym)}f}"
+def _f(sym, x, off: float = 0.0):
+    return f"{x + off:.{price_decimals(sym)}f}"
 
 
-def new_setup_message(sym: str, s: dict, price: float, p: Params):
+def _terms(off: float) -> str:
+    """Tell the reader which price terms the numbers are in (gold and the indices differ from the feed)."""
+    return f"\nPrices are in broker terms (Yahoo feed {off:+.2f}); check your platform." if off else ""
+
+
+def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0.0):
     arrow = "BUY" if s["direction"] == "LONG" else "SELL"
     title = f"{arrow} {sym}  grade {s['grade']} ({s['score']})  1:{s['rr']:.1f}"
     why = [s["kind"]]
@@ -154,24 +159,25 @@ def new_setup_message(sym: str, s: dict, price: float, p: Params):
     if s["killzone"]:
         why.append("kill zone")
     body = "\n".join([
-        f"Entry   {_f(sym, s['entry'])}  (limit at order block)",
-        f"Stop    {_f(sym, s['sl'])}",
-        f"Target  {_f(sym, s['tp'])}   (1:{s['rr']:.1f})",
-        f"1st liq {_f(sym, s['tp1'])}",
-        f"Price   {_f(sym, price)}  ({abs(price - s['entry']) / s['atr']:.1f} ATR from entry)",
+        f"Entry   {_f(sym, s['entry'], off)}  (limit at order block)",
+        f"Stop    {_f(sym, s['sl'], off)}",
+        f"Target  {_f(sym, s['tp'], off)}   (1:{s['rr']:.1f})",
+        f"1st liq {_f(sym, s['tp1'], off)}",
+        f"Price   {_f(sym, price, off)}  ({abs(price - s['entry']) / s['atr']:.1f} ATR from entry)",
         f"Setup   {', '.join(why)}",
         f"TF      {p.ltf} entry / {p.htf} bias, formed {s['time']:%a %d %b %H:%M} UTC",
         f"Valid   {p.fill_window} bars",
-    ])
+    ]) + _terms(off)
     return title, body
 
 
-def update_message(sym: str, s: dict, status: str, r: float | None):
+def update_message(sym: str, s: dict, status: str, r: float | None, off: float = 0.0):
     arrow = "BUY" if s["direction"] == "LONG" else "SELL"
     res = f"  ({r:+.1f}R)" if r is not None and r == r else ""
     title = f"{sym} {arrow}: {STATUS_TEXT[status]}{res}"
-    body = (f"Entry {_f(sym, s['entry'])}  Stop {_f(sym, s['sl'])}  Target {_f(sym, s['tp'])}\n"
-            f"Setup formed {s['time']:%a %d %b %H:%M} UTC")
+    body = (f"This is the model's own order, not your demo trade.\n"
+            f"Entry {_f(sym, s['entry'], off)}  Stop {_f(sym, s['sl'], off)}  Target {_f(sym, s['tp'], off)}\n"
+            f"Setup formed {s['time']:%a %d %b %H:%M} UTC") + _terms(off)
     return title, body
 
 
@@ -181,14 +187,17 @@ def key(sym: str, s: dict) -> str:
 
 
 def check(data: dict, p: Params, state: dict, min_grade: str = "B",
-          lookback: int = 6, track_bars: int = 400, attach: list | None = None) -> list[tuple[str, str]]:
+          lookback: int = 6, track_bars: int = 400, attach: list | None = None,
+          offs: dict | None = None) -> list[tuple[str, str]]:
     """Compare current setups with `state` (mutated) and return messages to send.
-    New setups are reported only if formed in the last `lookback` bars and still waiting."""
+    New setups are reported only if formed in the last `lookback` bars and still waiting.
+    `offs` shifts prices into broker terms (gold, NAS100, US30), as the chart images already are."""
     msgs = []
     first_run = not state
     for sym, df in data.items():
         if len(df) < 300:
             continue
+        off = (offs or {}).get(sym, 0.0)
         last, price = len(df) - 1, df.close.iloc[-1]
         for s in detect_setups(df, p):
             if s["idx"] < last - track_bars or GRADES[s["grade"]] < GRADES[min_grade]:
@@ -198,7 +207,7 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
             status = r["status"]
             if k not in state:
                 if status == "pending" and s["idx"] >= last - lookback:
-                    msgs.append(new_setup_message(sym, s, price, p))
+                    msgs.append(new_setup_message(sym, s, price, p, off))
                     if attach is not None:
                         attach.append((len(msgs) - 1, sym, s))
                     state[k] = "pending"
@@ -207,7 +216,7 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
                 continue
             prev = state[k]
             if status != prev and status in STATUS_TEXT:
-                msgs.append(update_message(sym, s, status, r.get("r")))
+                msgs.append(update_message(sym, s, status, r.get("r"), off))
                 state[k] = status
     # forget old, finished entries
     latest = max((df.index[-1] for df in data.values() if len(df)), default=pd.Timestamp.now(tz="UTC"))
@@ -232,16 +241,20 @@ def save_state(path: str, state: dict):
     os.replace(tmp, path)
 
 
-def _images(attach: list, data: dict, p: Params) -> dict:
+def _offsets() -> dict:
+    from .radar import live_offsets
+    try:
+        return live_offsets()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _images(attach: list, data: dict, p: Params, offs: dict | None = None) -> dict:
     """index -> (png, title, caption) for new-setup messages; failures fall back to plain text."""
     from pathlib import Path
 
-    from .radar import live_offsets
     from .snapshot import render_setup, slip_text
-    try:
-        offs = live_offsets()
-    except Exception:  # noqa: BLE001
-        offs = {}
+    offs = _offsets() if offs is None else offs
     out = {}
     for i, sym, s in attach:
         try:
@@ -297,9 +310,10 @@ def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min:
         try:
             data = load()
             state = load_state(state_path)
-            attach = []
-            msgs = check(data, p, state, min_grade, attach=attach)
-            imgs = _images(attach, data, p) if any(hasattr(n, "send_photo") for n in notifiers) else {}
+            attach, offs = [], _offsets()
+            msgs = check(data, p, state, min_grade, attach=attach, offs=offs)
+            imgs = (_images(attach, data, p, offs) if any(hasattr(n, "send_photo") for n in notifiers)
+                    else {})
             for i, (title, body) in enumerate(msgs):
                 for n in notifiers:
                     try:

@@ -243,3 +243,27 @@ def test_brief_build_send_and_telegram(monkeypatch, tmp_path):
     assert t.send_image(png, "c" * 2000) and calls[-1][0].endswith("/botT/sendPhoto")
     assert len(calls[-1][1]["data"]["caption"]) <= 1024 and calls[-1][1]["data"]["chat_id"] == "42"
     assert split_text("short") == ["short"] and split_text("  ") == []
+
+
+def test_alert_text_uses_broker_prices_when_offset_given():
+    from smc_scanner.alerts import check
+    df = synthetic("EURUSD", 5000, seed=21)
+    setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
+    s0 = next(s for s in setups if simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
+    cut = {"EURUSD": df.iloc[:s0["idx"] + 2]}
+    plain = check(cut, P, {}, "B", lookback=3, track_bars=10_000)[0][1]
+    shifted = check(cut, P, {}, "B", lookback=3, track_bars=10_000, offs={"EURUSD": -0.05})[0][1]
+    assert f"{s0['entry']:.5f}" in plain and "broker terms" not in plain
+    assert f"{s0['entry'] - 0.05:.5f}" in shifted and f"{s0['sl'] - 0.05:.5f}" in shifted
+    assert "broker terms (Yahoo feed -0.05)" in shifted
+    # follow-ups say whose order it is and are shifted the same way
+    state = {}
+    for end in range(s0["idx"] + 2, s0["idx"] + 400):
+        msgs = check({"EURUSD": df.iloc[:end]}, P, state, "B", lookback=3, track_bars=10_000,
+                     offs={"EURUSD": -0.05})
+        ups = [m for m in msgs if not m[0].startswith(("BUY", "SELL"))]
+        if ups:
+            assert "model's own order, not your demo trade" in ups[0][1] and "broker terms" in ups[0][1]
+            break
+    else:
+        raise AssertionError("no follow-up produced")
