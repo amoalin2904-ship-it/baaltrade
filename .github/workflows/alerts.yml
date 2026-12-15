@@ -26,7 +26,7 @@ jobs:
           restore-keys: smc-state-
       - name: Check markets and send alerts
         env:
-          TELEGRAM_BOT_TOKEN: ${{ 9048432447:AAExL7vKLe7jrwr6nS2xgxcSfcBjrrr9Cw8 }}
+          TELEGRAM_BOT_TOKEN: ${{ 9048432447AAExL7vKLe7jrwr6nS2xgxcSfcBjrrr9Cw8 }}
           TELEGRAM_CHAT_ID: ${{ 5560070028 }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
