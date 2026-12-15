@@ -40,6 +40,7 @@ class Console:
 class Telegram:
     def __init__(self, token: str, chat_id: str):
         self.url = f"https://api.telegram.org/bot{token}/sendMessage"
+        self.photo_url = f"https://api.telegram.org/bot{token}/sendPhoto"
         self.chat_id = chat_id
 
     def send(self, title: str, body: str):
@@ -48,6 +49,16 @@ class Telegram:
             "parse_mode": "HTML", "disable_web_page_preview": "true"})
         if r.status_code != 200:
             print(f"[telegram] {r.status_code}: {r.text[:200]}", flush=True)
+
+
+    def send_photo(self, path, title: str, body: str) -> bool:
+        caption = f"<b>{title}</b>\n<pre>{body}</pre>"[:1000]
+        with open(path, "rb") as f:
+            r = requests.post(self.photo_url, timeout=60, files={"photo": f}, data={
+                "chat_id": self.chat_id, "caption": caption, "parse_mode": "HTML"})
+        if r.status_code != 200:
+            print(f"[telegram photo] {r.status_code}: {r.text[:200]}", flush=True)
+        return r.status_code == 200
 
 
 class Email:
@@ -120,7 +131,7 @@ def key(sym: str, s: dict) -> str:
 
 
 def check(data: dict, p: Params, state: dict, min_grade: str = "B",
-          lookback: int = 6, track_bars: int = 400) -> list[tuple[str, str]]:
+          lookback: int = 6, track_bars: int = 400, attach: list | None = None) -> list[tuple[str, str]]:
     """Compare current setups with `state` (mutated) and return messages to send.
     New setups are reported only if formed in the last `lookback` bars and still waiting."""
     msgs = []
@@ -138,6 +149,8 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
             if k not in state:
                 if status == "pending" and s["idx"] >= last - lookback:
                     msgs.append(new_setup_message(sym, s, price, p))
+                    if attach is not None:
+                        attach.append((len(msgs) - 1, sym, s))
                     state[k] = "pending"
                 elif first_run and status == "open":
                     state[k] = "open"  # already running when alerts started: track silently
@@ -169,6 +182,27 @@ def save_state(path: str, state: dict):
     os.replace(tmp, path)
 
 
+def _images(attach: list, data: dict, p: Params) -> dict:
+    """index -> (png, title, caption) for new-setup messages; failures fall back to plain text."""
+    from pathlib import Path
+
+    from .radar import live_offsets
+    from .snapshot import render_setup, slip_text
+    try:
+        offs = live_offsets()
+    except Exception:  # noqa: BLE001
+        offs = {}
+    out = {}
+    for i, sym, s in attach:
+        try:
+            png, pick = render_setup(sym, s, data, p, Path("alert_images"), offs.get(sym, 0.0))
+            if png:
+                out[i] = (png, *slip_text(sym, pick, offs.get(sym, 0.0)))
+        except Exception as e:  # noqa: BLE001
+            print(f"[image] {sym}: {e}", flush=True)
+    return out
+
+
 def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min: int):
     notifiers = notifiers_from_env()
     names = [type(n).__name__ for n in notifiers]
@@ -179,10 +213,16 @@ def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min:
         try:
             data = load()
             state = load_state(state_path)
-            msgs = check(data, p, state, min_grade)
-            for title, body in msgs:
+            attach = []
+            msgs = check(data, p, state, min_grade, attach=attach)
+            imgs = _images(attach, data, p) if any(hasattr(n, "send_photo") for n in notifiers) else {}
+            for i, (title, body) in enumerate(msgs):
                 for n in notifiers:
                     try:
+                        if i in imgs and hasattr(n, "send_photo"):
+                            png, title2, body2 = imgs[i]
+                            if n.send_photo(png, title2, body2):
+                                continue
                         n.send(title, body)
                     except Exception as e:  # noqa: BLE001
                         print(f"[{type(n).__name__}] failed: {e}", flush=True)

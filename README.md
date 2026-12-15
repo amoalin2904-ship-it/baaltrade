@@ -102,3 +102,16 @@ Settings → Secrets and variables → Actions; `.github/workflows/alerts.yml` r
 
 Reminder: the backtests above found no edge in taking every signal. Treat alerts as a
 shortlist to judge yourself.
+
+### Chart images in Telegram
+
+When Telegram is configured, each new-setup alert is sent as a **photo**: the 1-hour chart with the sweep,
+break, fair value gaps, order block, entry/stop/target drawn on it, the working out and the entry slip
+(lots for 1% risk of a GBP 100,000 account; change with `SMC_ACCOUNT_GBP` / `SMC_RISK_PCT`). The caption
+is the slip as text. If rendering fails the plain-text alert is sent instead.
+
+* Rendering uses Playwright; the first image on a fresh runner installs Chromium (about a minute).
+* Prices are shifted to broker terms: gold by `SMC_GOLD_BASIS` (default -22.5, spot minus GC=F, measure it on
+  your own platform and set it as a repository variable if it drifts), NAS100/US30 by the cash index basis.
+* Locally: `python scripts/markup.py` (map of all markets + alert levels), `python scripts/slip.py XAUUSD`
+  (full rescan + slip), `python scripts/watch.py` (price-level watcher).

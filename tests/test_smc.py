@@ -118,3 +118,36 @@ def test_alerts_new_then_followups_once():
     assert sent_new > 0 and sent_upd > 0
     # re-checking the same data never repeats an alert
     assert check({"EURUSD": df.iloc[:end]}, P, state, "B", lookback=3, track_bars=10_000) == []
+
+
+def test_attach_and_slip_page(monkeypatch, tmp_path):
+    from smc_scanner.alerts import Telegram, check
+    from smc_scanner.snapshot import build_page, slip_text
+    df = synthetic("EURUSD", 5000, seed=21)
+    data = {"EURUSD": df, "GBPUSD": synthetic("GBPUSD", 5000, seed=4)}
+    setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
+    s0 = next(s for s in setups if simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
+    attach, state = [], {}
+    msgs = check({"EURUSD": df.iloc[:s0["idx"] + 2]}, P, state, "B", lookback=3,
+                 track_bars=10_000, attach=attach)
+    assert msgs and attach and attach[0][1] == "EURUSD"
+    sub = {k: v.iloc[:s0["idx"] + 2] for k, v in data.items()}
+    html, pick = build_page("EURUSD", attach[0][2], sub, P)
+    assert pick and "const D=" in html and pick["ticket"]["lots"] > 0
+    title, body = slip_text("EURUSD", pick)
+    assert title.split()[0] in ("BUY", "SELL") and "Lots" in body
+
+    sent = {}
+
+    class R:
+        status_code = 200
+
+    def fake_post(url, **kw):
+        sent.update(url=url, files=kw["files"], data=kw["data"])
+        return R()
+    monkeypatch.setattr("smc_scanner.alerts.requests.post", fake_post)
+    png = tmp_path / "x.png"
+    png.write_bytes(b"png")
+    assert Telegram("T", "42").send_photo(png, title, body)
+    assert sent["url"].endswith("/botT/sendPhoto") and sent["data"]["chat_id"] == "42"
+    assert len(sent["data"]["caption"]) <= 1000
