@@ -211,6 +211,11 @@ def _long_setups(df: pd.DataFrame, p: Params) -> list[dict]:
             swept=swept, displaced=displaced, discount=discount, killzone=kz,
             pd_pos=pd_pos, htf_trend=int(htf_trend[b]), score=int(score),
             grade=grade(int(score)), fvgs=len(fvgs),
+            sweep_level=float(l[prior[-1]]) if swept else float("nan"),
+            sweep_idx=int(prior[-1]) if swept else -1, leg_idx=int(leg_low),
+            leg_price=float(l[leg_low]), brk_level=float(level), brk_pivot=int(s),
+            ob_hi=float(h[ob]), ob_lo=float(l[ob]),
+            fvg_zones=[(int(k), float(h[k - 1]), float(l[k + 1])) for k in fvgs[:3]],
         ))
     return out
 
@@ -222,8 +227,10 @@ def detect_setups(df: pd.DataFrame, p: Params) -> list[dict]:
         s["direction"] = "LONG"
         setups.append(s)
     for s in _long_setups(mirror(df), p):
-        for k in ("entry", "sl", "tp", "tp1"):
+        for k in ("entry", "sl", "tp", "tp1", "sweep_level", "leg_price", "brk_level"):
             s[k] = -s[k]
+        s["ob_hi"], s["ob_lo"] = -s["ob_lo"], -s["ob_hi"]
+        s["fvg_zones"] = [(k, -hi, -lo) for k, lo, hi in s["fvg_zones"]]
         s["pd_pos"] = 1 - s["pd_pos"] if np.isfinite(s["pd_pos"]) else np.nan
         s["htf_trend"] = -s["htf_trend"]
         s["direction"] = "SHORT"
