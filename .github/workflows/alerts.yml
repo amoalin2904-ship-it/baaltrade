@@ -1,7 +1,7 @@
 name: SMC alerts
 on:
   schedule:
-    - cron: "3 * * * *"        # hourly, 3 minutes after each 1H bar closes (UTC)
+    - cron: "5 * * * *"        # hourly, 5 minutes after each 1H bar closes (UTC)
   workflow_dispatch:
     inputs:
       test:
