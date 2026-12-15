@@ -203,11 +203,45 @@ def _images(attach: list, data: dict, p: Params) -> dict:
     return out
 
 
-def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min: int):
+def pick_replay(data: dict, p: Params):
+    """Most recent past setup, with every market cut to the moment just after it formed."""
+    cands = sorted(((s["time"], sym, s) for sym, df in data.items() if len(df) >= 300
+                    for s in detect_setups(df, p)), key=lambda x: x[0], reverse=True)
+    for t, sym, s in cands[:50]:
+        cut = {k: v[v.index <= t + pd.Timedelta(hours=1)] for k, v in data.items()}
+        if simulate(cut[sym], s, p)["status"] == "pending":
+            return sym, s, cut
+    return None
+
+
+def send_test(data: dict, p: Params, notifiers: list):
+    """Send one sample image alert (a replay of a past setup) so the pipeline can be verified."""
+    pick = pick_replay(data, p)
+    if not pick:
+        print("test: no replayable setup found", flush=True)
+        return
+    sym, s, cut = pick
+    imgs = _images([(0, sym, s)], cut, p)
+    title, body = new_setup_message(sym, s, cut[sym].close.iloc[-1], p)
+    title = "TEST (replay of a past setup): " + title
+    for n in notifiers:
+        if 0 in imgs and hasattr(n, "send_photo"):
+            png, t2, b2 = imgs[0]
+            if n.send_photo(png, "TEST (replay of a past setup): " + t2, b2):
+                continue
+        n.send(title, body)
+    if 0 not in imgs:
+        raise RuntimeError("chart image could not be rendered (text alert sent instead)")
+
+
+def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min: int, test: bool = False):
     notifiers = notifiers_from_env()
     names = [type(n).__name__ for n in notifiers]
     print(f"alerts -> {', '.join(names)} | {p.ltf}/{p.htf} | min grade {min_grade} | "
           f"min RR {p.min_rr}", flush=True)
+    if test:
+        send_test(load(), p, notifiers)
+        return
     while True:
         started = time.time()
         try:

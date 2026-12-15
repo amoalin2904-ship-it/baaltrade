@@ -164,12 +164,14 @@ def main(argv=None):
     ap.add_argument("--min-grade", default="A", choices=["A+", "A", "B"],
                     help="alert: lowest grade to alert on (default A)")
     ap.add_argument("--state", default="alerts_state.json", help="alert: file remembering sent alerts")
+    ap.add_argument("--test", action="store_true",
+                    help="alert: send one sample image alert (replay of a past setup) to verify Telegram")
     a = ap.parse_args(argv)
     p = build_params(a)
     if a.cmd == "alert":
         from .alerts import run
         quiet = lambda: _quiet(load_data, a, p)  # noqa: E731
-        run(quiet, p, a.state, a.min_grade, a.loop, a.every)
+        run(quiet, p, a.state, a.min_grade, a.loop, a.every, a.test)
         return
     data = load_data(a, p)
     if not data:

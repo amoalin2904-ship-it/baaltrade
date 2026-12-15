@@ -151,3 +151,11 @@ def test_attach_and_slip_page(monkeypatch, tmp_path):
     assert Telegram("T", "42").send_photo(png, title, body)
     assert sent["url"].endswith("/botT/sendPhoto") and sent["data"]["chat_id"] == "42"
     assert len(sent["data"]["caption"]) <= 1000
+
+
+def test_pick_replay_is_pending_at_cut():
+    from smc_scanner.alerts import pick_replay
+    df = synthetic("EURUSD", 5000, seed=21)
+    sym, s, cut = pick_replay({"EURUSD": df}, P)
+    assert sym == "EURUSD" and simulate(cut[sym], s, P)["status"] == "pending"
+    assert cut[sym].index[-1] <= s["time"] + pd.Timedelta(hours=1)

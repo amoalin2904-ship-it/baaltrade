@@ -2,7 +2,12 @@ name: SMC alerts
 on:
   schedule:
     - cron: "3 * * * *"        # hourly, 3 minutes after each 1H bar closes (UTC)
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send one sample chart alert (replay of a past setup) to verify Telegram
+        type: boolean
+        default: false
 concurrency: smc-alerts
 jobs:
   scan:
@@ -28,7 +33,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
-        run: python -m smc_scanner alert --min-grade A
+        run: python -m smc_scanner alert --min-grade A ${{ inputs.test && '--test' || '' }}
       - name: Save alert memory
         if: always()
         uses: actions/cache/save@v4
