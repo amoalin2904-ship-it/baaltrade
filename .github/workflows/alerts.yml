@@ -26,13 +26,13 @@ jobs:
           restore-keys: smc-state-
       - name: Check markets and send alerts
         env:
-          TELEGRAM_BOT_TOKEN: ${{ 9048432447AAExL7vKLe7jrwr6nS2xgxcSfcBjrrr9Cw8 }}
-          TELEGRAM_CHAT_ID: ${{ 5560070028 }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          ALERT_EMAIL_TO: ${{ amoalin2904@gmail.com }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
           SMC_GOLD_BASIS: ${{ vars.SMC_GOLD_BASIS || '-22.5' }}
           SMC_ACCOUNT_GBP: ${{ vars.SMC_ACCOUNT_GBP || '100000' }}
           SMC_RISK_PCT: ${{ vars.SMC_RISK_PCT || '1.0' }}
