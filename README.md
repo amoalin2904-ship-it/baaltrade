@@ -115,3 +115,19 @@ is the slip as text. If rendering fails the plain-text alert is sent instead.
   your own platform and set it as a repository variable if it drifts), NAS100/US30 by the cash index basis.
 * Locally: `python scripts/markup.py` (map of all markets + alert levels), `python scripts/slip.py XAUUSD`
   (full rescan + slip), `python scripts/watch.py` (price-level watcher).
+
+### Market brief: everything the model is thinking, on Telegram
+
+`python -m smc_scanner brief` sends one overview message, then a **chart photo for every market** with a caption
+that says what the model sees: 4H/1H bias and range position, live price and day move, any setup with its slip,
+your own open trade from `held.json` (floating R and £, and whether the model's idea is still valid), the liquidity
+it is watching and whether that has already traded, what has to happen next, and which rule stopped each recent
+structure break from becoming a trade (`why_not`). Nothing is invented: when no setup passes, the brief says so.
+
+On GitHub: **Actions → SMC alerts → Run workflow → tick `brief`**. The optional `notes` box adds your own read:
+a line `XAUUSD: text` goes under that market's chart, anything else goes in the overview (separate lines with `||`).
+Notes are passed to the job as data, never spliced into a command.
+
+`held.json` (repo root) describes trades you hold, in broker prices, e.g. `{"XAUUSD": {"dir": "SHORT", "entry": 3711.6,
+"sl": 3741.64, "tp": 3595.77, "lots": 0.43, "fill": "2026-12-15 13:16", "model_invalid": 3719.14}}`. Delete the entry when
+the trade is closed. Keep the repository private if you do not want those levels public.
