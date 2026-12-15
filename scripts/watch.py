@@ -8,8 +8,9 @@
 Reads out/alerts.json (re-read when it changes), remembers fired alerts in out/fired.json.
 Gold is checked on GC=F plus the spot basis; NAS100/US30 on the real-time cash indices.
 
-Fallback for GitHub's own cron: at :05 each hour this also starts the "SMC alerts" workflow
-(new setups and follow-ups to Telegram) unless GitHub itself ran it in the last 70 minutes.
+Backup for GitHub's own cron, which is often 20 to 30 minutes late: from :35 each hour this also
+starts the "SMC alerts" workflow (new setups and follow-ups to Telegram), but only if GitHub has
+not already run it during this hour. A duplicate run is harmless; a skipped hour is not.
 """
 import contextlib
 import io
@@ -83,14 +84,14 @@ def gh(*args):
 
 
 def dispatch(sent, now):
-    """Start the hourly alert workflow once per hour, unless GitHub's own schedule did it."""
+    """Start the hourly alert workflow once per hour, unless GitHub's own schedule ran this hour."""
     slot = now.floor("h").isoformat()
     if sent.get("slot") == slot:
         return
     r = gh("api", f"repos/{REPO}/actions/runs?event=schedule&per_page=1",
            "--jq", ".workflow_runs[0].created_at // empty")
-    if r.returncode == 0 and r.stdout.strip() and now - pd.Timestamp(r.stdout.strip()) < pd.Timedelta(minutes=70):
-        sent.update(slot=slot, how="github schedule is running")
+    if r.returncode == 0 and r.stdout.strip() and pd.Timestamp(r.stdout.strip()) >= now.floor("h"):
+        sent.update(slot=slot, how="github schedule ran this hour")
         return
     r = gh("api", "-X", "POST", f"repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches", "-f", "ref=main")
     if r.returncode == 0:
@@ -135,7 +136,7 @@ def main():
             last_hour = now.floor("h")
             hourly(seen)
             SEEN.write_text(json.dumps(seen))
-        if now.minute >= 5 and sent.get("slot") != now.floor("h").isoformat():
+        if now.minute >= 35 and sent.get("slot") != now.floor("h").isoformat():
             dispatch(sent, now)
             DISPATCHED.write_text(json.dumps(sent))
         time.sleep(EVERY)
