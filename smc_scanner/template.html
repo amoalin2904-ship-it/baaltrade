@@ -85,6 +85,7 @@ function computeFocus(){
  for(const b of s.bars.slice(-48)){add(b[3]);add(b[2])}
  for(const u of shown()){[u.entry,u.sl,clipTp(u,a),u.ob.lo,u.ob.hi,u.sweep&&u.sweep.ext,u.brk.level].forEach(add);u.fvg.forEach(f=>{add(f[1]);add(f[2])})}
  for(const w of s.watch)add(w.level);
+ if(s.live)add(s.live.p);
  if(s.held){add(s.held.entry);add(s.held.sl);add(clipTp(s.held,a))}
  const pad=(hi-lo)*.06;focus={lo:lo-pad,hi:hi+pad}}
 function fit(){const L=sp().bars.length-1;chart.timeScale().setVisibleLogicalRange({from:Math.max(0,L-46),to:L+16})}
@@ -102,6 +103,7 @@ function draw(){
   o+=`<line x1="${x0}" x2="${x1}" y1="${ye}" y2="${ye}" stroke="${col}" stroke-width="1.5"/>`;
   const tx=lx!=null?X(lx):x0+4;o+=`<text x="${tx}" y="${ye-6}" fill="#fff">${esc(lab)}</text><text x="${tx}" y="${ys+(st>e?-5:14)}" fill="#ff8a87">Stop ${F(st,d)}</text><text x="${tx}" y="${yg+(tp<e?14:-5)}" fill="#5fd3c6">Target ${F(real,d)}</text>`};
  if(s.range){line(LAST-45,LAST+14,s.range[1],"#5d6370","4H range high "+F(s.range[1],d));line(LAST-45,LAST+14,s.range[0],"#5d6370","4H range low "+F(s.range[0],d));line(LAST-45,LAST+14,(s.range[0]+s.range[1])/2,"#44485a","50%")}
+ if(s.live)line(LAST-8,LAST+14,s.live.p,"#4fc3f7","Live "+F(s.live.p,d)+" · "+s.live.t+" UTC",undefined,true);
  for(const w of s.watch)line(LAST-22,LAST+14,w.level,"#f7c948","ALERT · "+(w.dir=="SHORT"?"buy stops above ":"sell stops below ")+F(w.level,d),true,true);
  for(const u of shown()){
   const sh=u.dir==="SHORT",tp=clipTp(u,A);

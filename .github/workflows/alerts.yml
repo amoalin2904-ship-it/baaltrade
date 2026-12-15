@@ -8,37 +8,52 @@ on:
         description: Send one sample chart alert (replay of a past setup) to verify Telegram
         type: boolean
         default: false
+      brief:
+        description: Send the market brief instead (a chart and the model's read for every market)
+        type: boolean
+        default: false
+      notes:
+        description: "Brief only, optional: your own read. A line 'XAUUSD: text' goes under that chart"
+        type: string
+        default: ""
 concurrency: smc-alerts
 jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELE_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELE_CHAT_ID }}
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+      SMC_GOLD_BASIS: ${{ vars.SMC_GOLD_BASIS || '-22.5' }}
+      SMC_ACCOUNT_GBP: ${{ vars.SMC_ACCOUNT_GBP || '100000' }}
+      SMC_RISK_PCT: ${{ vars.SMC_RISK_PCT || '1.0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements.txt
       - name: Restore alert memory
+        if: ${{ !inputs.brief }}
         uses: actions/cache/restore@v4
         with:
           path: alerts_state.json
           key: smc-state-${{ github.run_id }}
           restore-keys: smc-state-
       - name: Check markets and send alerts
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELE_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELE_CHAT_ID }}
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
-          SMC_GOLD_BASIS: ${{ vars.SMC_GOLD_BASIS || '-22.5' }}
-          SMC_ACCOUNT_GBP: ${{ vars.SMC_ACCOUNT_GBP || '100000' }}
-          SMC_RISK_PCT: ${{ vars.SMC_RISK_PCT || '1.0' }}
+        if: ${{ !inputs.brief }}
         run: python -m smc_scanner alert --min-grade A ${{ inputs.test && '--test' || '' }}
+      - name: Send market brief
+        if: ${{ inputs.brief }}
+        env:
+          SMC_NOTES: ${{ inputs.notes }}      # passed as data, never spliced into the command
+        run: python -m smc_scanner brief
       - name: Save alert memory
-        if: always()
+        if: ${{ always() && !inputs.brief }}
         uses: actions/cache/save@v4
         with:
           path: alerts_state.json

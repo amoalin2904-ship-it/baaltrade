@@ -1,7 +1,8 @@
-"""Command line: python -m smc_scanner {scan,backtest,demo} [options]"""
+"""Command line: python -m smc_scanner {scan,backtest,demo,alert,brief} [options]"""
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import warnings
 
@@ -140,8 +141,9 @@ def _quiet(fn, *args):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="smc_scanner",
                                  description="Smart Money Concepts scanner: FX majors, Gold, NAS100, US30")
-    ap.add_argument("cmd", choices=["scan", "backtest", "demo", "alert"],
-                    help="scan = live setups; backtest = historical test; demo = offline backtest on synthetic data")
+    ap.add_argument("cmd", choices=["scan", "backtest", "demo", "alert", "brief"],
+                    help="scan = live setups; backtest = historical test; demo = offline backtest on synthetic "
+                         "data; alert = setup alerts; brief = chart + the model's read for every market, to chat")
     ap.add_argument("--ltf", default="1h", help="entry timeframe: 5m 15m 30m 1h 2h 4h (default 1h)")
     ap.add_argument("--htf", default="4h", help="bias timeframe: 1h 2h 4h 1d (default 4h)")
     ap.add_argument("--min-rr", type=float, default=3.0, help="minimum reward:risk (default 3)")
@@ -166,8 +168,15 @@ def main(argv=None):
     ap.add_argument("--state", default="alerts_state.json", help="alert: file remembering sent alerts")
     ap.add_argument("--test", action="store_true",
                     help="alert: send one sample image alert (replay of a past setup) to verify Telegram")
+    ap.add_argument("--notes", default=os.environ.get("SMC_NOTES", ""),
+                    help="brief: your own read; a line 'XAUUSD: text' goes under that market's chart")
     a = ap.parse_args(argv)
     p = build_params(a)
+    if a.cmd == "brief":
+        from .alerts import notifiers_from_env
+        from .brief import run as run_brief
+        run_brief(lambda: _quiet(load_data, a, p), p, notifiers_from_env(), notes=a.notes)
+        return
     if a.cmd == "alert":
         from .alerts import run
         quiet = lambda: _quiet(load_data, a, p)  # noqa: E731

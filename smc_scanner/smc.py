@@ -121,7 +121,7 @@ def grade(score: int) -> str:
     return "A+" if score >= 85 else "A" if score >= 70 else "B" if score >= 55 else "C"
 
 
-def _long_setups(df: pd.DataFrame, p: Params) -> list[dict]:
+def _long_setups(df: pd.DataFrame, p: Params, rej: list | None = None) -> list[dict]:
     o, h, l, c = (df[k].values for k in ("open", "high", "low", "close"))
     a = atr(df, p.atr_len)
     n = p.swing_len
@@ -132,26 +132,35 @@ def _long_setups(df: pd.DataFrame, p: Params) -> list[dict]:
     sl_piv = np.flatnonzero(st.sl)
     out = []
 
+    def skip(b, code, level, kind, x=float("nan")):
+        """Diagnostics only: remember why the structure break at bar b did not become a setup."""
+        if rej is not None:
+            rej.append(dict(idx=int(b), code=code, level=float(level), kind=kind, x=float(x)))
+
     for b, d, kind, level, s in st.events:
         if d != 1 or b < p.atr_len:
             continue
         if p.require_htf and htf_trend[b] != 1:
+            skip(b, "htf", level, kind)
             continue
         atr_b = a[b]
         # 1) the pullback leg low between the broken swing high and the break
         leg_low = s + int(np.argmin(l[s:b + 1]))
         if leg_low >= b - 1:
+            skip(b, "leg", level, kind)
             continue
         # 2) liquidity sweep: leg low traded through the most recent swing low known at that time
         prior = sl_piv[(sl_piv + n <= leg_low) & (sl_piv < leg_low) &
                        (sl_piv >= leg_low - p.sweep_lookback)]
         swept = bool(len(prior)) and l[leg_low] < l[prior[-1]]
         if p.require_sweep and not swept:
+            skip(b, "sweep", level, kind)
             continue
         # 3) displacement: bullish FVGs inside the up-leg
         fvgs = [k for k in range(leg_low + 1, b)
                 if l[k + 1] - h[k - 1] >= p.min_fvg_atr * atr_b]
         if not fvgs:
+            skip(b, "fvg", level, kind)
             continue
         f0 = fvgs[0]
         body_max = np.max(np.abs(c[leg_low:b + 1] - o[leg_low:b + 1]))
@@ -166,10 +175,12 @@ def _long_setups(df: pd.DataFrame, p: Params) -> list[dict]:
             entry = max(o[ob], c[ob])
         # zone must still be fresh (not retraced into since the displacement)
         if l[f0 + 1:b + 1].min() <= entry or c[b] <= entry:
+            skip(b, "stale", level, kind)
             continue
         stop = min(l[leg_low], l[ob]) - p.sl_buffer_atr * atr_b
         risk = entry - stop
         if not (p.min_risk_atr * atr_b <= risk <= p.max_risk_atr * atr_b):
+            skip(b, "risk", level, kind, risk / atr_b)
             continue
         # 5) targets: unswept buy-side liquidity known at bar b
         piv = sh_piv[(sh_piv + n <= b)]
@@ -191,6 +202,7 @@ def _long_setups(df: pd.DataFrame, p: Params) -> list[dict]:
                 tp = t
                 break
         if tp is None:
+            skip(b, "target", level, kind)
             continue
         rr = (tp - entry) / risk
         # 6) confluence score

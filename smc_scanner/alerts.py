@@ -32,9 +32,27 @@ STATUS_TEXT = {
 
 
 # ---------------------------------------------------------------- notifiers
+def split_text(text: str, n: int = 4000) -> list[str]:
+    """Cut at line breaks so every piece fits in one Telegram message (limit 4096)."""
+    out = []
+    while len(text) > n:
+        cut = text.rfind("\n", 0, n)
+        out.append(text[:cut if cut > n // 2 else n].rstrip())
+        text = text[len(out[-1]):].lstrip("\n")
+    return out + [text] if text.strip() else out
+
+
 class Console:
     def send(self, title: str, body: str):
         print(f"\n{title}\n{body}", flush=True)
+
+    def send_text(self, text: str) -> bool:
+        print(f"\n{text}", flush=True)
+        return True
+
+    def send_image(self, path, caption: str) -> bool:
+        print(f"\n[chart {path}]\n{caption}", flush=True)
+        return True
 
 
 class Telegram:
@@ -50,6 +68,38 @@ class Telegram:
         if r.status_code != 200:
             print(f"[telegram] {r.status_code}: {r.text[:200]}", flush=True)
 
+
+    def _retry(self, call) -> bool:
+        """Run one request; if Telegram says slow down (429), wait as told and try again."""
+        for attempt in range(3):
+            r = call()
+            if r.status_code == 429 and attempt < 2:
+                try:
+                    wait = int(r.json()["parameters"]["retry_after"])
+                except Exception:  # noqa: BLE001
+                    wait = 3
+                time.sleep(min(wait + 1, 30))
+                continue
+            if r.status_code != 200:
+                print(f"[telegram] {r.status_code}: {r.text[:200]}", flush=True)
+            return r.status_code == 200
+        return False
+
+    def send_text(self, text: str) -> bool:
+        """Plain text (no markup), split into as many messages as needed."""
+        ok = True
+        for chunk in split_text(text):
+            ok &= self._retry(lambda c=chunk: requests.post(self.url, timeout=30, data={
+                "chat_id": self.chat_id, "text": c, "disable_web_page_preview": "true"}))
+        return ok
+
+    def send_image(self, path, caption: str) -> bool:
+        """A chart with a plain-text caption (Telegram allows 1024 characters)."""
+        def call():
+            with open(path, "rb") as f:
+                return requests.post(self.photo_url, timeout=60, files={"photo": f}, data={
+                    "chat_id": self.chat_id, "caption": caption[:1024]})
+        return self._retry(call)
 
     def send_photo(self, path, title: str, body: str) -> bool:
         caption = f"<b>{title}</b>\n<pre>{body}</pre>"[:1000]

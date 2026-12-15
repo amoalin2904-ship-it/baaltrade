@@ -6,16 +6,18 @@ index (^NDX, ^DJI) at the futures' last bar. FX needs no offset.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .config import INDICES, Params, price_decimals
+from .config import INDICES, Params, price_decimals, universe
 from .data import tf_offset
 from .engine import simulate
-from .smc import bias_summary, detect_setups, market_structure
+from .smc import _long_setups, bias_summary, detect_setups, market_structure, mirror
 
 GOLD_BASIS = float(os.environ.get("SMC_GOLD_BASIS", "-22.5"))   # broker spot minus GC=F
 CASH = {"NAS100": "^NDX", "US30": "^DJI"}
@@ -36,6 +38,58 @@ def live_offsets(gold_basis: float = GOLD_BASIS) -> dict:
         except Exception:
             off[sym] = 0.0
     return off
+
+
+def live_price(sym: str, off: float = 0.0):
+    """Latest 1-minute price in broker terms: (price, UTC time, high, low of the current hour),
+    or None if the feed is empty. The hour's high/low cover the candle that is still forming.
+    (Gold, NAS100 and US30 futures run about 10 minutes behind; the cash indices do not.)"""
+    import yfinance as yf
+    try:
+        h = yf.Ticker(CASH.get(sym) or universe(True)[sym]).history(period="1d", interval="1m")
+        if h is None or h.empty:
+            return None
+        h.index = pd.to_datetime(h.index, utc=True)
+        o = 0.0 if sym in CASH else off
+        cur = h[h.index >= h.index[-1].floor("h")]
+        return (float(h["Close"].iloc[-1]) + o, h.index[-1],
+                float(cur["High"].max()) + o, float(cur["Low"].min()) + o)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def load_held(path=None) -> dict:
+    """The user's own open trades in broker prices (held.json at the repo root), if any."""
+    path = Path(path or os.environ.get("SMC_HELD") or Path(__file__).resolve().parents[1] / "held.json")
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def next_step(df: pd.DataFrame, p: Params, bias: dict) -> dict:
+    """What has to happen next for an entry in the direction of the 4H trend."""
+    d = {"Bearish": -1, "Bullish": 1}.get(bias["htf"], 0)
+    if d == 0:
+        return dict(kind="none")
+    st = market_structure(df, p.swing_len)
+    brk = float((st.last_lo if d == -1 else st.last_hi)[-1])
+    if not np.isfinite(brk):
+        return dict(kind="none")
+    close = df.close.iloc[-1]
+    spent = close <= brk if d == -1 else close >= brk
+    return dict(kind="spent" if spent else "break", level=brk, dir="SHORT" if d == -1 else "LONG")
+
+
+def why_not(df: pd.DataFrame, p: Params, bars: int = 14) -> list[dict]:
+    """Recent 1H structure breaks that did NOT become a setup, with the rule that stopped them."""
+    last, out = len(df) - 1, []
+    for direction, frame, sign in (("LONG", df, 1), ("SHORT", mirror(df), -1)):
+        rej: list = []
+        _long_setups(frame, p, rej)
+        out += [dict(r, dir=direction, level=sign * r["level"], time=df.index[r["idx"]])
+                for r in rej if r["idx"] >= last - bars]
+    return sorted(out, key=lambda r: -r["idx"])
 
 
 def watch_levels(df: pd.DataFrame, p: Params, bias: dict, max_atr: float = 3.5, keep: int = 2):
@@ -123,13 +177,16 @@ def explain(sym: str, s: dict, df: pd.DataFrame, off: float, p: Params) -> list[
 def scan_symbol(sym: str, df: pd.DataFrame, p: Params, off: float = 0.0, lookback: int = 60,
                 min_score: int = 40) -> dict:
     bias = bias_summary(df, p)
-    out = dict(sym=sym, bias=bias, off=off, setups=[], watch=watch_levels(df, p, bias))
+    out = dict(sym=sym, bias=bias, off=off, setups=[], closed=[], watch=watch_levels(df, p, bias))
     last = len(df) - 1
     for s in detect_setups(df, p):
         if s["idx"] < last - lookback or s["score"] < min_score:
             continue
         r = simulate(df, s, p)
         if r["status"] not in ("pending", "open"):
+            if r["status"] in ("win", "loss", "timeout"):       # already played out: context only
+                out["closed"].append(dict(s, status=r["status"], r_now=float(r["r"]),
+                                          exit_idx=r["exit_idx"]))
             continue
         s = dict(s, status=r["status"], r_now=None if r["status"] == "pending" else float(r["r"]),
                  fill_idx=r["fill_idx"],

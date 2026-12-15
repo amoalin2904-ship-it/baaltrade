@@ -159,3 +159,87 @@ def test_pick_replay_is_pending_at_cut():
     sym, s, cut = pick_replay({"EURUSD": df}, P)
     assert sym == "EURUSD" and simulate(cut[sym], s, P)["status"] == "pending"
     assert cut[sym].index[-1] <= s["time"] + pd.Timedelta(hours=1)
+
+
+def test_rejection_reasons_leave_setups_unchanged():
+    from smc_scanner.radar import why_not
+    from smc_scanner.smc import _long_setups
+    df = synthetic("EURUSD", 5000, seed=21)
+    rej = []
+    a = [(s["idx"], s["entry"]) for s in _long_setups(df, P)]
+    b = [(s["idx"], s["entry"]) for s in _long_setups(df, P, rej)]
+    assert a == b and rej
+    got = why_not(df, P, bars=600)
+    assert got and all(r["code"] in {"htf", "leg", "sweep", "fvg", "stale", "risk", "target"} for r in got)
+    assert [r["idx"] for r in got] == sorted((r["idx"] for r in got), reverse=True)
+    assert {r["dir"] for r in got} <= {"LONG", "SHORT"}
+
+
+def test_brief_notes_trim_and_held_status():
+    from smc_scanner.brief import held_status, parse_notes, trim
+    general, per = parse_notes("XAUUSD: gold is stretched || EURUSD: wait\nwatch the NY close")
+    assert per == {"XAUUSD": "gold is stretched", "EURUSD": "wait"} and general == ["watch the NY close"]
+    lines = [(0, "A" * 400), (2, "C" * 400), (1, "B" * 400), (0, "D" * 100)]
+    out = trim(lines, 1000)
+    assert len(out) <= 1000 and "A" * 400 in out and "D" * 100 in out and "C" * 400 not in out
+
+    idx = pd.date_range("2026-12-15 10:00", periods=8, freq="1h", tz="UTC")
+    df = pd.DataFrame({"open": 3700.0, "high": 3720.0, "low": 3690.0, "close": 3715.0}, index=idx)
+    h = dict(dir="SHORT", entry=3711.6, sl=3741.64, tp=3595.77, lots=0.43, fill="2026-12-15 12:00",
+             model_invalid=3719.14)
+    st = held_status("XAUUSD", h, df, 0.0, 3721.0, {"GBPUSD": 1.25})
+    assert st["state"] == "open" and st["invalid_hit"] and np.isclose(st["pts"], -9.4)
+    assert np.isclose(st["r"], -9.4 / 30.04) and np.isclose(st["gbp"], -9.4 * 0.43 * 100 / 1.25)
+    assert held_status("XAUUSD", h, df, 0.0, 3716.0, {"GBPUSD": 1.25}, (3742.0, 3714.0))["state"] == "stopped"
+    df.loc[idx[-1], "high"] = 3745.0
+    assert held_status("XAUUSD", h, df, 0.0, 3721.0, {"GBPUSD": 1.25})["state"] == "stopped"
+
+
+def test_brief_build_send_and_telegram(monkeypatch, tmp_path):
+    from smc_scanner import brief
+    from smc_scanner.alerts import Telegram, split_text
+    df = synthetic("EURUSD", 5000, seed=21)
+    setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
+    s0 = next(s for s in setups if simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
+    cut = df.iloc[:s0["idx"] + 2]
+    data = {"EURUSD": cut, "GBPUSD": synthetic("GBPUSD", 5000, seed=4)}
+    rates = {k: float(v.close.iloc[-1]) for k, v in data.items()}
+    ms = brief.order(brief.build_markets(data, P, {}, rates, {}, {}))
+    assert [m["sym"] for m in ms][0] == "EURUSD"          # the market with a setup goes first
+    cap = brief.caption(ms[0], "my own note")
+    assert len(cap) <= brief.CAPTION and "EURUSD" in cap and "SETUP" in cap and "my own note" in cap
+    assert all(len(brief.caption(m)) <= brief.CAPTION for m in ms)
+    ov = brief.overview(ms, pd.Timestamp("2026-12-15 18:00", tz="UTC"), ["be careful"])
+    assert "EURUSD" in ov and "be careful" in ov and brief.DISCLAIMER in ov
+    assert '"live"' not in brief.page(ms, pd.Timestamp.now(tz="UTC")) and "const D=" in brief.page(
+        ms, pd.Timestamp.now(tz="UTC"))
+
+    class Rec:
+        def __init__(self):
+            self.texts, self.images = [], []
+
+        def send_text(self, t):
+            self.texts.append(t)
+            return True
+
+        def send_image(self, path, c):
+            self.images.append((path, c))
+            return True
+    rec = Rec()
+    brief.send([rec], "overview", [(tmp_path / "a.png", "cap one"), (None, "cap two")], pause=0)
+    assert rec.texts == ["overview", "cap two"] and rec.images == [(tmp_path / "a.png", "cap one")]
+
+    calls = []
+
+    class R:
+        status_code = 200
+
+    monkeypatch.setattr("smc_scanner.alerts.requests.post", lambda url, **kw: calls.append((url, kw)) or R())
+    t = Telegram("T", "42")
+    assert t.send_text("line\n" * 2500) and len(calls) == 4       # 12,500 characters -> 4 messages
+    assert all(len(c[1]["data"]["text"]) <= 4000 and "parse_mode" not in c[1]["data"] for c in calls)
+    png = tmp_path / "x.png"
+    png.write_bytes(b"png")
+    assert t.send_image(png, "c" * 2000) and calls[-1][0].endswith("/botT/sendPhoto")
+    assert len(calls[-1][1]["data"]["caption"]) <= 1024 and calls[-1][1]["data"]["chat_id"] == "42"
+    assert split_text("short") == ["short"] and split_text("  ") == []

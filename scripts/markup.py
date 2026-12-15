@@ -17,13 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from smc_scanner.config import Params, universe  # noqa: E402
 from smc_scanner.data import fetch_yahoo  # noqa: E402
-from smc_scanner.radar import alert_rules, live_offsets, scan_symbol, symbol_payload  # noqa: E402
+from smc_scanner.radar import alert_rules, live_offsets, load_held, scan_symbol, symbol_payload  # noqa: E402
 from smc_scanner.render import build_html  # noqa: E402
 
 OUT = ROOT / "out"
-# The user's own demo order (broker prices). Edit if it changes.
-HELD = {"XAUUSD": dict(dir="SHORT", entry=3711.60, sl=3741.64, tp=3595.77,
-                       fill="2026-12-15 13:16", label="YOUR DEMO ORDER 3,711.60")}
+# The user's own demo order (broker prices) lives in held.json at the repo root.
+HELD = load_held()
 
 
 def load(p):

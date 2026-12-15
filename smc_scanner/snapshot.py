@@ -68,6 +68,37 @@ def screenshot(html_path: Path, png_path: Path, width: int = 1100):
         b.close()
 
 
+def screenshot_charts(html_path: Path, syms: list[str], out_dir: Path, width: int = 1100) -> dict:
+    """Screenshot just the chart of each symbol from one multi-market page: {sym: png path}."""
+    from playwright.sync_api import sync_playwright
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = {}
+    with sync_playwright() as pw:
+        b = _launch(pw)
+        ctx = b.new_context(viewport={"width": width, "height": 1000}, device_scale_factor=2)
+        for sym in syms:
+            try:
+                page = ctx.new_page()
+                page.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
+                if VENDOR.exists():
+                    page.route("**/lightweight-charts.standalone.production.js",
+                               lambda r: r.fulfill(path=str(VENDOR), content_type="application/javascript"))
+                page.goto(Path(html_path).resolve().as_uri() + "#" + sym)
+                try:
+                    page.wait_for_function("document.getElementById('ov').children.length > 3", timeout=15000)
+                except Exception:  # noqa: BLE001  (nothing to draw on top of the candles)
+                    page.wait_for_selector("#chart canvas", timeout=15000)
+                page.wait_for_timeout(500)
+                png = out_dir / f"brief_{sym}.png"
+                page.locator("#wrap").screenshot(path=str(png))
+                out[sym] = png
+                page.close()
+            except Exception as e:  # noqa: BLE001
+                print(f"[chart] {sym}: {e}", flush=True)
+        b.close()
+    return out
+
+
 def render_setup(sym: str, s: dict, data: dict, p: Params, out_dir: Path, off: float = 0.0,
                  why: str = "new setup alert"):
     """Write <sym>_<time>.png; return (png path, setup payload) or (None, None)."""

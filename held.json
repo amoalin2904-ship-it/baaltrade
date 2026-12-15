@@ -1,0 +1,13 @@
+{
+  "XAUUSD": {
+    "dir": "SHORT",
+    "entry": 3711.60,
+    "sl": 3741.64,
+    "tp": 3595.77,
+    "lots": 0.43,
+    "fill": "2026-12-15 13:16",
+    "label": "YOUR DEMO ORDER 3,711.60",
+    "model_invalid": 3719.14,
+    "model_pool": 3640.77
+  }
+}
