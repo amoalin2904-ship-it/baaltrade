@@ -104,7 +104,11 @@ def main():
         if runs:
             print(f"  A model trade is already running: {runs[0]['dir']} {runs[0]['entry']} ({runs[0]['rNow']:+.1f}R at the feed price). No new entry.")
         if d and np.isfinite(brk):
-            print(f"  Needs a 1H close {'below' if d == -1 else 'above'} {brk + off:.{dec}f}, then a fair value gap and a fresh order block.")
+            gone = df.close.iloc[-1] <= brk if d == -1 else df.close.iloc[-1] >= brk
+            if gone:
+                print(f"  Structure already broke {'down' if d == -1 else 'up'} through {brk + off:.{dec}f}. A new entry needs a bounce, a fresh break after it, then a fair value gap and an unrevisited order block.")
+            else:
+                print(f"  Needs a 1H close {'below' if d == -1 else 'above'} {brk + off:.{dec}f}, then a fair value gap and a fresh order block.")
         for w in sp["watch"]:
             print(f"  Still-unswept liquidity: {w['level']} ({w['dist']} ATR away)")
     print(f"PNG {png}")
