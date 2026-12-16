@@ -59,9 +59,9 @@ pip install pytest && python -m pytest -q tests
 ```
 
 ## Results on real data (Yahoo 1H, Mar 2024 – Dec 2026, costs included)
-* **Minimum reward:risk (checked 16 Dec 2026, 10 markets, 144 weeks):** lowering the minimum from 3R to
-  1R barely changes how often trades win, because most setups' nearest untouched liquidity is already
-  2.5R or more away. The ones that do get a closer target pay less and lose just as often.
+* **Minimum reward:risk (checked 16 Dec 2026, 10 markets, 144 weeks):** at a 1R minimum, 55% of trades get
+  a target closer than 3R. Those win more often (about 37%) but pay less, and the trades that still have a
+  far target win only about 11%. So the overall win rate moves just 22% to 25% and expectancy does not improve.
 
   | min R | trades | win rate | avg win | expectancy | profit factor | max drawdown |
   |------:|-------:|---------:|--------:|-----------:|--------------:|-------------:|
