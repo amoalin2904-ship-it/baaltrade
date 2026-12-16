@@ -267,3 +267,29 @@ def test_alert_text_uses_broker_prices_when_offset_given():
             break
     else:
         raise AssertionError("no follow-up produced")
+
+
+def test_live_offsets_compare_cash_and_futures_at_the_same_minutes(monkeypatch):
+    """Overnight the cash index is shut: the offset must be the basis at the cash close, not
+    cash-close minus the futures price hours later (which folds the overnight move in)."""
+    import yfinance
+    from smc_scanner import radar
+
+    cash_idx = pd.date_range("2026-12-15 20:00", periods=60, freq="1min", tz="UTC")      # cash stops at 20:59
+    fut_idx = pd.date_range("2026-12-15 20:00", periods=9 * 60, freq="1min", tz="UTC")   # futures run on to 05:00
+    cash = pd.Series(25000.0, index=cash_idx)
+    fut = pd.Series(25300.0, index=fut_idx)              # basis is 300 ...
+    fut.iloc[60:] += 250.0                               # ... then futures rally 250 overnight
+
+    class Fake:
+        def __init__(self, tk):
+            self.tk = tk
+
+        def history(self, period, interval):
+            s = cash if self.tk.startswith("^") else fut
+            return pd.DataFrame({"Close": s})
+
+    monkeypatch.setattr(yfinance, "Ticker", Fake)
+    off = radar.live_offsets()
+    assert abs(off["NAS100"] - (-300.0)) < 1e-9 and abs(off["US30"] - (-300.0)) < 1e-9, off
+    assert off["XAUUSD"] == radar.GOLD_BASIS

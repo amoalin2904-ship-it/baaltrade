@@ -31,10 +31,14 @@ def live_offsets(gold_basis: float = GOLD_BASIS) -> dict:
     off = {"XAUUSD": gold_basis}
     for sym, cash in CASH.items():
         try:
-            fut = yf.Ticker(INDICES[sym]).history(period="1d", interval="1m")["Close"]
-            csh = yf.Ticker(cash).history(period="1d", interval="1m")["Close"]
-            c = csh[csh.index <= fut.index[-1]]
-            off[sym] = float(c.iloc[-1] - fut.iloc[-1])
+            # 2d, not 1d: Yahoo's 1d window starts at midnight New York time, so for the first ~10
+            # minutes of each day the delayed futures feed returns nothing and the offset fell to 0.
+            fut = yf.Ticker(INDICES[sym]).history(period="2d", interval="1m")["Close"]
+            csh = yf.Ticker(cash).history(period="2d", interval="1m")["Close"]
+            # Compare the two at the same minutes. Subtracting the futures' latest price from an older cash
+            # close (cash is shut overnight) would fold the whole overnight move into the offset.
+            both = pd.concat([csh.rename("c"), fut.rename("f")], axis=1, join="inner").dropna()
+            off[sym] = float((both["c"] - both["f"]).tail(10).median())
         except Exception:
             off[sym] = 0.0
     return off
@@ -46,7 +50,7 @@ def live_price(sym: str, off: float = 0.0):
     (Gold, NAS100 and US30 futures run about 10 minutes behind; the cash indices do not.)"""
     import yfinance as yf
     try:
-        h = yf.Ticker(CASH.get(sym) or universe(True)[sym]).history(period="1d", interval="1m")
+        h = yf.Ticker(CASH.get(sym) or universe(True)[sym]).history(period="2d", interval="1m")
         if h is None or h.empty:
             return None
         h.index = pd.to_datetime(h.index, utc=True)

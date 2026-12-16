@@ -49,7 +49,7 @@ def feed_ticker(sym):
 def history(tk):
     import yfinance as yf
     with contextlib.redirect_stderr(io.StringIO()):
-        h = yf.Ticker(tk).history(period="1d", interval="1m")
+        h = yf.Ticker(tk).history(period="2d", interval="1m")   # 1d is empty right after midnight New York time
     h.index = pd.to_datetime(h.index, utc=True)
     return h
 
