@@ -111,7 +111,7 @@ def hourly(seen):
         try:
             with contextlib.redirect_stderr(io.StringIO()):
                 df = fetch_yahoo(tk, p.ltf)
-            res = scan_symbol(sym, df, p, off.get(sym, 0.0), lookback=4, min_score=55)
+            res = scan_symbol(sym, df, p, off.get(sym, 0.0), lookback=4, min_score=p.min_score)
         except Exception:  # noqa: BLE001
             continue
         for s in res["setups"]:

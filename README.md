@@ -28,7 +28,7 @@ Useful options:
 | Step | SMC concept | Rule |
 |---|---|---|
 | 1 | HTF bias | 4H structure is bullish (last break of structure was up) |
-| 2 | Liquidity sweep | pullback leg trades below a prior swing low (sell-side liquidity taken) |
+| 2 | Liquidity sweep | pullback leg trades below a prior swing low (sell-side liquidity taken); scored, not required, since 16 Dec 2026 |
 | 3 | CHoCH / BOS | 1H closes above the last swing high |
 | 4 | Displacement | the impulse leaves a bullish Fair Value Gap |
 | 5 | Order block | last down-close candle before the impulse; **limit buy at its body top** |
@@ -37,7 +37,9 @@ Useful options:
 
 Score (0–100): HTF aligned 40, sweep 20, CHoCH 5, strong displacement 10, entry in HTF
 discount 10, formed in London (07–10 UTC) / NY (12–15 UTC) kill zone 10, RR ≥ 4 5.
-Grades: A+ ≥ 85, A ≥ 70, B ≥ 55.
+Grades: A+ ≥ 85, A ≥ 70, B ≥ 55, C ≥ 40. Every alert, follow-up and brief line carries its grade, e.g.
+`[A 78] SELL LIMIT EURUSD  1:3.2`. A setup still needs the 4H trend (40 points), so the lowest possible
+score is 40; without a sweep a setup tops out at 80 and most land in B or C.
 
 Orders stay live for 24 bars, are cancelled if price reaches the target first, and filled
 trades are closed after 150 bars if neither stop nor target is hit.
@@ -59,6 +61,18 @@ pip install pytest && python -m pytest -q tests
 ```
 
 ## Results on real data (Yahoo 1H, Mar 2024 – Dec 2026, costs included)
+* **Every grade (the defaults since 16 Dec 2026: sweep optional, score 40 and up, 1R minimum; 10 markets,
+  144 weeks).** About 10 new setups a week across all markets, 498 trades, 21% win rate, **−0.20R per trade**:
+
+  | grade | trades | new setups / week | win rate | expectancy |
+  |------:|-------:|------------------:|---------:|-----------:|
+  | A+    | 66     | 1.8               | 29%      | +0.17R     |
+  | A     | 85     | 1.9               | 21%      | −0.29R     |
+  | B     | 154    | 2.8               | 19%      | −0.16R     |
+  | C     | 193    | 3.3               | 19%      | −0.33R     |
+
+  Only A+ finished positive, and 66 trades is too few to call it an edge. The lower grades are there so
+  you can see every setup, not because they tested better.
 * **Minimum reward:risk (checked 16 Dec 2026, 10 markets, 144 weeks):** at a 1R minimum, 55% of trades get
   a target closer than 3R. Those win more often (about 37%) but pay less, and the trades that still have a
   far target win only about 11%. So the overall win rate moves just 22% to 25% and expectancy does not improve.

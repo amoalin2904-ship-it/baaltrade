@@ -116,7 +116,7 @@ def render_setup(sym: str, s: dict, data: dict, p: Params, out_dir: Path, off: f
 
 def slip_text(sym: str, u: dict, off: float = 0.0) -> tuple[str, str]:
     t, sh = u["ticket"], u["dir"] == "SHORT"
-    title = f"{'SELL' if sh else 'BUY'} LIMIT {sym}  {u['grade']} ({u['score']})  1:{u['rr']}"
+    title = f"[{u['grade']} {u['score']}] {'SELL' if sh else 'BUY'} LIMIT {sym}  1:{u['rr']}"
     why = ", ".join(c["label"] for c in u["checks"] if c["pts"])
     lines = [f"Entry   {u['entry']}", f"Stop    {u['sl']}", f"Target  {u['tp']}"]
     if u.get("tp1") is not None:

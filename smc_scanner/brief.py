@@ -107,7 +107,7 @@ def build_markets(data: dict, p: Params, offs: dict, rates: dict, held: dict | N
             sp["live"] = dict(p=round(px, sp["dec"]), t=f"{live[1]:%H:%M}")
         m = dict(sym=sym, df=df, off=off, res=res, sp=sp, chg=chg, live=live, px=px,
                  step=next_step(df, p, res["bias"]), why=why_not(df, p, 14), minrr=p.min_rr,
-                 recent=[c for c in res["closed"] if c["score"] >= 55 and c["idx"] >= last - 36],
+                 recent=[c for c in res["closed"] if c["score"] >= min_score and c["idx"] >= last - 36],
                  held=None)
         h = held.get(sym)
         if h:

@@ -23,7 +23,7 @@ pd.set_option("display.max_rows", 500)
 def build_params(a) -> Params:
     p = Params(ltf=a.ltf, htf=a.htf, min_rr=a.min_rr, min_score=a.min_score,
                entry_mode=a.entry, swing_len=a.swing)
-    p.require_sweep = not a.no_sweep
+    p.require_sweep = a.require_sweep and not a.no_sweep
     p.require_htf = not a.no_htf
     return p
 
@@ -148,10 +148,12 @@ def main(argv=None):
     ap.add_argument("--htf", default="4h", help="bias timeframe: 1h 2h 4h 1d (default 4h)")
     ap.add_argument("--min-rr", type=float, default=Params.min_rr,
                     help=f"minimum reward:risk (default {Params.min_rr:g})")
-    ap.add_argument("--min-score", type=int, default=55, help="minimum confluence score 0-100 (default 55)")
+    ap.add_argument("--min-score", type=int, default=Params.min_score,
+                    help=f"minimum confluence score 0-100 (default {Params.min_score})")
     ap.add_argument("--entry", default="ob_body", choices=["ob_body", "ob_mid", "fvg"])
     ap.add_argument("--swing", type=int, default=3, help="fractal length for swings (default 3)")
-    ap.add_argument("--no-sweep", action="store_true", help="don't require a liquidity sweep")
+    ap.add_argument("--require-sweep", action="store_true", help="only take setups that follow a liquidity sweep")
+    ap.add_argument("--no-sweep", action="store_true", help=argparse.SUPPRESS)   # the old flag; now the default
     ap.add_argument("--no-htf", action="store_true", help="don't require HTF alignment")
     ap.add_argument("--symbols", help="comma list, e.g. EURUSD,XAUUSD,NAS100")
     ap.add_argument("--crosses", action="store_true", help="also scan major crosses (EURJPY, GBPJPY, ...)")
@@ -164,8 +166,8 @@ def main(argv=None):
     ap.add_argument("--csv", help="write results to this CSV")
     ap.add_argument("--loop", action="store_true", help="alert: keep running, check after every bar")
     ap.add_argument("--every", type=int, default=60, help="alert --loop: minutes between checks (default 60)")
-    ap.add_argument("--min-grade", default="A", choices=["A+", "A", "B"],
-                    help="alert: lowest grade to alert on (default A)")
+    ap.add_argument("--min-grade", default="C", choices=["A+", "A", "B", "C"],
+                    help="alert: lowest grade to alert on (default C, so every grade)")
     ap.add_argument("--state", default="alerts_state.json", help="alert: file remembering sent alerts")
     ap.add_argument("--test", action="store_true",
                     help="alert: send one sample image alert (replay of a past setup) to verify Telegram")

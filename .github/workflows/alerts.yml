@@ -46,7 +46,7 @@ jobs:
           restore-keys: smc-state-
       - name: Check markets and send alerts
         if: ${{ !inputs.brief }}
-        run: python -m smc_scanner alert --min-grade A ${{ inputs.test && '--test' || '' }}
+        run: python -m smc_scanner alert --min-grade C ${{ inputs.test && '--test' || '' }}
       - name: Send market brief
         if: ${{ inputs.brief }}
         env:

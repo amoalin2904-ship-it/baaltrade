@@ -64,7 +64,7 @@ class Params:
     atr_len: int = 14
     # setup filters
     require_htf: bool = True   # only trade in the direction of HTF structure
-    require_sweep: bool = True # the leg must have taken out a prior swing (liquidity grab)
+    require_sweep: bool = False  # True = only setups that follow a liquidity grab; off since 16 Dec 2026 (it scores 20)
     sweep_lookback: int = 40   # bars back to look for the swing that got swept
     min_fvg_atr: float = 0.10  # minimum fair-value-gap size, in ATRs
     disp_atr: float = 1.20     # candle body (in ATRs) that counts as displacement
@@ -82,4 +82,4 @@ class Params:
     # sessions (UTC hours, [start, end))
     killzones: tuple = ((7, 10), (12, 15))
     # reporting
-    min_score: int = 55
+    min_score: int = 40        # C grade and up (it was 55 until 16 Dec 2026)

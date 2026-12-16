@@ -148,7 +148,7 @@ def _terms(off: float) -> str:
 
 def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0.0):
     arrow = "BUY" if s["direction"] == "LONG" else "SELL"
-    title = f"{arrow} {sym}  grade {s['grade']} ({s['score']})  1:{s['rr']:.1f}"
+    title = f"[{s['grade']} {s['score']}] {arrow} LIMIT {sym}  1:{s['rr']:.1f}"
     why = [s["kind"]]
     if s["swept"]:
         why.append("liquidity sweep")
@@ -174,7 +174,7 @@ def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0
 def update_message(sym: str, s: dict, status: str, r: float | None, off: float = 0.0):
     arrow = "BUY" if s["direction"] == "LONG" else "SELL"
     res = f"  ({r:+.1f}R)" if r is not None and r == r else ""
-    title = f"{sym} {arrow}: {STATUS_TEXT[status]}{res}"
+    title = f"[{s['grade']} {s['score']}] {sym} {arrow}: {STATUS_TEXT[status]}{res}"
     body = (f"This is the model's own order, not your demo trade.\n"
             f"Entry {_f(sym, s['entry'], off)}  Stop {_f(sym, s['sl'], off)}  Target {_f(sym, s['tp'], off)}\n"
             f"Setup formed {s['time']:%a %d %b %H:%M} UTC") + _terms(off)

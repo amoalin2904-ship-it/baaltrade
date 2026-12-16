@@ -111,7 +111,7 @@ def test_alerts_new_then_followups_once():
     for end in range(start, start + 1500, 3):     # replay history as if live, one check per 3 bars
         for title, _ in check({"EURUSD": df.iloc[:end]}, P, state, "B", lookback=3,
                               track_bars=10_000):
-            if title.startswith(("BUY", "SELL")):
+            if " LIMIT " in title:
                 sent_new += 1
             else:
                 sent_upd += 1
@@ -136,7 +136,7 @@ def test_attach_and_slip_page(monkeypatch, tmp_path):
     html, pick = build_page("EURUSD", attach[0][2], sub, P)
     assert pick and "const D=" in html and pick["ticket"]["lots"] > 0
     title, body = slip_text("EURUSD", pick)
-    assert title.split()[0] in ("BUY", "SELL") and "Lots" in body
+    assert title.startswith("[") and " LIMIT " in title and "Lots" in body
 
     sent = {}
 
@@ -268,7 +268,7 @@ def test_alert_text_uses_broker_prices_when_offset_given():
     for end in range(s0["idx"] + 2, s0["idx"] + 400):
         msgs = check({"EURUSD": df.iloc[:end]}, P, state, "B", lookback=3, track_bars=10_000,
                      offs={"EURUSD": -0.05})
-        ups = [m for m in msgs if not m[0].startswith(("BUY", "SELL"))]
+        ups = [m for m in msgs if " LIMIT " not in m[0]]
         if ups:
             assert "model's own order, not your demo trade" in ups[0][1] and "broker terms" in ups[0][1]
             break
@@ -343,3 +343,18 @@ def test_live_price_uses_futures_while_the_cash_index_is_shut(monkeypatch):
     cash["s"] = open_                                          # cash open: its own price, no offset
     px, t, hi, lo = radar.live_price("NAS100", -283.0)
     assert abs(px - 26_010.0) < 1e-9 and t == open_.index[-1]
+
+
+def test_every_signal_message_starts_with_its_grade_and_c_grade_exists():
+    from smc_scanner.alerts import new_setup_message, update_message
+    from smc_scanner.smc import grade
+    assert [grade(x) for x in (100, 85, 84, 70, 69, 55, 54, 40)] == ["A+", "A+", "A", "A", "B", "B", "C", "C"]
+    seen = set()
+    for seed in (3, 5, 7, 11):
+        df = synthetic("EURUSD", 4000, seed=seed)
+        for s in detect_setups(df, P):
+            seen.add(s["grade"])
+            tag = f"[{s['grade']} {s['score']}] "
+            assert new_setup_message("EURUSD", s, float(df.close.iloc[-1]), P)[0].startswith(tag)
+            assert update_message("EURUSD", s, "win", 2.0)[0].startswith(tag)
+    assert "C" in seen and not P.require_sweep and P.min_score == 40
