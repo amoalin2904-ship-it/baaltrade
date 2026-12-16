@@ -33,7 +33,7 @@ Useful options:
 | 4 | Displacement | the impulse leaves a bullish Fair Value Gap |
 | 5 | Order block | last down-close candle before the impulse; **limit buy at its body top** |
 | 6 | Stop | below the swept low / OB low + 0.1 ATR |
-| 7 | Target | nearest **unswept buy-side liquidity** (LTF or HTF swing high) ≥ 3R away |
+| 7 | Target | nearest **unswept buy-side liquidity** (LTF or HTF swing high) at least `min_rr` away (1R by default since 16 Dec 2026; it was 3R) |
 
 Score (0–100): HTF aligned 40, sweep 20, CHoCH 5, strong displacement 10, entry in HTF
 discount 10, formed in London (07–10 UTC) / NY (12–15 UTC) kill zone 10, RR ≥ 4 5.
@@ -59,6 +59,19 @@ pip install pytest && python -m pytest -q tests
 ```
 
 ## Results on real data (Yahoo 1H, Mar 2024 – Dec 2026, costs included)
+* **Minimum reward:risk (checked 16 Dec 2026, 10 markets, 144 weeks):** lowering the minimum from 3R to
+  1R barely changes how often trades win, because most setups' nearest untouched liquidity is already
+  2.5R or more away. The ones that do get a closer target pay less and lose just as often.
+
+  | min R | trades | win rate | avg win | expectancy | profit factor | max drawdown |
+  |------:|-------:|---------:|--------:|-----------:|--------------:|-------------:|
+  | 3.0   | 159    | 22%      | +3.96R  | +0.03R     | 1.04          | 22.6R        |
+  | 2.0   | 168    | 24%      | +3.09R  | −0.05R     | 0.94          | 18.1R        |
+  | 1.5   | 165    | 24%      | +2.76R  | −0.14R     | 0.83          | 23.8R        |
+  | 1.0   | 162    | 25%      | +2.56R  | −0.15R     | 0.81          | 26.0R        |
+
+  All of these are within noise of zero (about ±0.15R at this trade count). The default is 1R
+  because that is the trade-off the user chose; it is not an improvement in the backtest.
 * Default settings: 159 trades, 22% win rate, average winner +4.0R, **expectancy +0.03R/trade**
   (profit factor 1.04, max drawdown 22.6R). That's breakeven.
 * 256 setting combinations tuned on data up to Jun 2026, then checked on Jun–Dec 2026:

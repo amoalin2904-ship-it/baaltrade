@@ -73,7 +73,7 @@ class Params:
     min_risk_atr: float = 0.30
     max_risk_atr: float = 4.00
     # reward
-    min_rr: float = 3.0        # target must be resting liquidity at least this many R away
+    min_rr: float = 1.0        # target must be resting liquidity at least this many R away (3.0 until 16 Dec 2026)
     max_rr: float = 10.0       # ignore liquidity further than this
     tp_frontrun_atr: float = 0.05  # exit slightly before the liquidity level
     # trade management

@@ -126,7 +126,8 @@ def test_attach_and_slip_page(monkeypatch, tmp_path):
     df = synthetic("EURUSD", 5000, seed=21)
     data = {"EURUSD": df, "GBPUSD": synthetic("GBPUSD", 5000, seed=4)}
     setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
-    s0 = next(s for s in setups if simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
+    s0 = next(s for s in setups if s["idx"] >= 300       # check() skips frames under 300 bars
+              and simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
     attach, state = [], {}
     msgs = check({"EURUSD": df.iloc[:s0["idx"] + 2]}, P, state, "B", lookback=3,
                  track_bars=10_000, attach=attach)
@@ -200,7 +201,8 @@ def test_brief_build_send_and_telegram(monkeypatch, tmp_path):
     from smc_scanner.alerts import Telegram, split_text
     df = synthetic("EURUSD", 5000, seed=21)
     setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
-    s0 = next(s for s in setups if simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
+    s0 = next(s for s in setups if s["idx"] >= 300       # check() skips frames under 300 bars
+              and simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
     cut = df.iloc[:s0["idx"] + 2]
     data = {"EURUSD": cut, "GBPUSD": synthetic("GBPUSD", 5000, seed=4)}
     rates = {k: float(v.close.iloc[-1]) for k, v in data.items()}
@@ -249,7 +251,8 @@ def test_alert_text_uses_broker_prices_when_offset_given():
     from smc_scanner.alerts import check
     df = synthetic("EURUSD", 5000, seed=21)
     setups = [s for s in detect_setups(df, P) if s["grade"] in ("A+", "A", "B")]
-    s0 = next(s for s in setups if simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
+    s0 = next(s for s in setups if s["idx"] >= 300       # check() skips frames under 300 bars
+              and simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending")
     cut = {"EURUSD": df.iloc[:s0["idx"] + 2]}
     plain = check(cut, P, {}, "B", lookback=3, track_bars=10_000)[0][1]
     shifted = check(cut, P, {}, "B", lookback=3, track_bars=10_000, offs={"EURUSD": -0.05})[0][1]
@@ -293,3 +296,46 @@ def test_live_offsets_compare_cash_and_futures_at_the_same_minutes(monkeypatch):
     off = radar.live_offsets()
     assert abs(off["NAS100"] - (-300.0)) < 1e-9 and abs(off["US30"] - (-300.0)) < 1e-9, off
     assert off["XAUUSD"] == radar.GOLD_BASIS
+
+
+def test_lower_min_rr_only_adds_setups_and_never_moves_a_target_further_away():
+    assert Params().min_rr == 1.0
+    p3, p1 = Params(min_rr=3.0), Params(min_rr=1.0)
+    seen = 0
+    for seed in (3, 5, 7):
+        df = synthetic("X", 3000, seed=seed)
+        a = {(s["idx"], s["direction"]): s for s in detect_setups(df, p3)}
+        b = {(s["idx"], s["direction"]): s for s in detect_setups(df, p1)}
+        assert set(a) <= set(b), "relaxing the minimum must not remove setups"
+        for k, s in a.items():
+            t = b[k]
+            seen += 1
+            assert t["entry"] == s["entry"] and t["sl"] == s["sl"] and t["tp1"] == s["tp1"]
+            assert t["rr"] <= s["rr"] + 1e-9 and t["rr"] >= p1.min_rr - 1e-9
+            assert (t["tp"] <= s["tp"] + 1e-9) if s["direction"] == "LONG" else (t["tp"] >= s["tp"] - 1e-9)
+    assert seen >= 3, "synthetic data should produce some setups"
+
+
+def test_live_price_uses_futures_while_the_cash_index_is_shut(monkeypatch):
+    import yfinance
+    from smc_scanner import radar
+
+    now = pd.Timestamp.now(tz="UTC").floor("min")
+    futures = pd.Series(26_300.0, index=pd.date_range(now - pd.Timedelta(minutes=120), now - pd.Timedelta(minutes=10), freq="1min"))
+    shut = pd.Series(25_728.0, index=pd.date_range(now - pd.Timedelta(hours=17), now - pd.Timedelta(hours=16), freq="1min"))
+    open_ = pd.Series(26_010.0, index=pd.date_range(now - pd.Timedelta(minutes=60), now - pd.Timedelta(minutes=2), freq="1min"))
+    cash = {"s": shut}
+
+    class Fake:
+        def __init__(self, tk):
+            self.s = cash["s"] if tk.startswith("^") else futures
+
+        def history(self, period, interval):
+            return pd.DataFrame({"Close": self.s, "High": self.s + 1, "Low": self.s - 1})
+
+    monkeypatch.setattr(yfinance, "Ticker", Fake)
+    px, t, hi, lo = radar.live_price("NAS100", -283.0)       # cash shut: futures + offset
+    assert abs(px - (26_300.0 - 283.0)) < 1e-9 and t == futures.index[-1]
+    cash["s"] = open_                                          # cash open: its own price, no offset
+    px, t, hi, lo = radar.live_price("NAS100", -283.0)
+    assert abs(px - 26_010.0) < 1e-9 and t == open_.index[-1]

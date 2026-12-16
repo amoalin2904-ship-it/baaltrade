@@ -146,7 +146,8 @@ def main(argv=None):
                          "data; alert = setup alerts; brief = chart + the model's read for every market, to chat")
     ap.add_argument("--ltf", default="1h", help="entry timeframe: 5m 15m 30m 1h 2h 4h (default 1h)")
     ap.add_argument("--htf", default="4h", help="bias timeframe: 1h 2h 4h 1d (default 4h)")
-    ap.add_argument("--min-rr", type=float, default=3.0, help="minimum reward:risk (default 3)")
+    ap.add_argument("--min-rr", type=float, default=Params.min_rr,
+                    help=f"minimum reward:risk (default {Params.min_rr:g})")
     ap.add_argument("--min-score", type=int, default=55, help="minimum confluence score 0-100 (default 55)")
     ap.add_argument("--entry", default="ob_body", choices=["ob_body", "ob_mid", "fvg"])
     ap.add_argument("--swing", type=int, default=3, help="fractal length for swings (default 3)")

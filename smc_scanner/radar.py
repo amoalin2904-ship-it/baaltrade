@@ -47,14 +47,25 @@ def live_offsets(gold_basis: float = GOLD_BASIS) -> dict:
 def live_price(sym: str, off: float = 0.0):
     """Latest 1-minute price in broker terms: (price, UTC time, high, low of the current hour),
     or None if the feed is empty. The hour's high/low cover the candle that is still forming.
-    (Gold, NAS100 and US30 futures run about 10 minutes behind; the cash indices do not.)"""
+    (Gold, NAS100 and US30 futures run about 10 minutes behind; the cash indices do not. While a cash
+    index is shut, NAS100 and US30 come from the futures plus `off`, as the broker's quote follows them.)"""
     import yfinance as yf
     try:
-        h = yf.Ticker(CASH.get(sym) or universe(True)[sym]).history(period="2d", interval="1m")
-        if h is None or h.empty:
-            return None
-        h.index = pd.to_datetime(h.index, utc=True)
-        o = 0.0 if sym in CASH else off
+        h, o = None, off
+        if sym in CASH:
+            h = yf.Ticker(CASH[sym]).history(period="2d", interval="1m")
+            h = None if h is None or h.empty else h
+            if h is not None:
+                h.index = pd.to_datetime(h.index, utc=True)
+                o = 0.0
+                if pd.Timestamp.now(tz="UTC") - h.index[-1] > pd.Timedelta(minutes=30):
+                    h = None          # the cash index is shut (nights, before the open): its last price is old
+        if h is None:                 # gold, FX, and the indices while their cash market is shut
+            h = yf.Ticker(universe(True)[sym]).history(period="2d", interval="1m")
+            if h is None or h.empty:
+                return None
+            h.index = pd.to_datetime(h.index, utc=True)
+            o = off
         cur = h[h.index >= h.index[-1].floor("h")]
         return (float(h["Close"].iloc[-1]) + o, h.index[-1],
                 float(cur["High"].max()) + o, float(cur["Low"].min()) + o)
@@ -234,7 +245,8 @@ def symbol_payload(sym: str, df: pd.DataFrame, res: dict, p: Params, rates: dict
     from .smc import htf_context
     ctx = htf_context(df, p)
     rng = [R(ctx.htf_lo.iloc[-1]), R(ctx.htf_hi.iloc[-1])] if np.isfinite(ctx.htf_hi.iloc[-1]) else None
-    return dict(sym=sym, dec=dec, off=round(off, 2), price=R(df.close.iloc[-1]), atr=round(float(b["atr"]), dec),
+    return dict(sym=sym, dec=dec, off=round(off, 2), minrr=p.min_rr, price=R(df.close.iloc[-1]),
+                atr=round(float(b["atr"]), dec),
                 bias=dict(htf=b["htf"], ltf=b["ltf"], zone=b["zone"],
                           pos=None if not np.isfinite(b["pd_pos"]) else round(float(b["pd_pos"]), 2)),
                 bars=[[int(t.timestamp()), R(r.open), R(r.high), R(r.low), R(r.close)]

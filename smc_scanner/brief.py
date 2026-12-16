@@ -32,7 +32,7 @@ REASON = {
     "fvg": "the move left no fair value gap",
     "stale": "price had already revisited the order block",
     "risk": "the stop would have been {x:.1f} ATR away, outside the 0.3 to 4 ATR limit",
-    "target": "no untouched liquidity at least 3R away to aim at",
+    "target": "no untouched liquidity at least {rr:g}R away to aim at",
 }
 
 
@@ -103,7 +103,7 @@ def build_markets(data: dict, p: Params, offs: dict, rates: dict, held: dict | N
         if live:
             sp["live"] = dict(p=round(px, sp["dec"]), t=f"{live[1]:%H:%M}")
         m = dict(sym=sym, df=df, off=off, res=res, sp=sp, chg=chg, live=live, px=px,
-                 step=next_step(df, p, res["bias"]), why=why_not(df, p, 14),
+                 step=next_step(df, p, res["bias"]), why=why_not(df, p, 14), minrr=p.min_rr,
                  recent=[c for c in res["closed"] if c["score"] >= 55 and c["idx"] >= last - 36],
                  held=None)
         h = held.get(sym)
@@ -122,7 +122,7 @@ def _f(m: dict, x: float) -> str:
 
 def _break_text(m: dict, r: dict) -> str:
     word = "bullish" if r["dir"] == "LONG" else "bearish"
-    why = REASON[r["code"]].format(w=word, x=r["x"])
+    why = REASON[r["code"]].format(w=word, x=r["x"], rr=m.get("minrr", 1.0))
     way = "up" if r["dir"] == "LONG" else "down"
     return f"{r['time']:%H:%M} break {way} through {_f(m, r['level'])}: {why}."
 

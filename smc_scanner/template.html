@@ -125,7 +125,7 @@ function panels(){
  const s=sp(),d=dec(),us=shown(),one=us.length==1?us[0]:null;
  let L="",R="";
  if(one){const u=one,sh=u.dir=="SHORT",pend=u.status=="pending",t=u.ticket;
-  L=`<h2>Working out</h2><p class="sub">Score ${u.score} = grade ${u.grade}. Also passed: fresh zone (price hasn't revisited it), stop risk 0.3 to 4 ATR, a liquidity target at least 3R away.</p><ol>`+
+  L=`<h2>Working out</h2><p class="sub">Score ${u.score} = grade ${u.grade}. Also passed: fresh zone (price hasn't revisited it), stop risk 0.3 to 4 ATR, a liquidity target at least ${s.minrr}R away.</p><ol>`+
    u.checks.map((c,i)=>`<li class="${c.pts>0?"":"no"}"><i>${c.pts>0?"✓":"–"}</i><div><b>${esc(c.label)}</b><em>${esc(c.detail)}</em></div><u>+${c.pts}/${c.max}</u></li>`).join("")+`</ol>`;
   R=`<div class="card"><div class="top"><span>ENTRY SLIP</span><span class="pill ${pend?"":"w"}">${u.grade} · ${u.score}</span></div>`+
    `<p class="big ${sh?"s":"l"}">${pend?(sh?"SELL":"BUY")+" LIMIT":"MODEL ALREADY FILLED"} · ${esc(s.sym)}</p><table>`+

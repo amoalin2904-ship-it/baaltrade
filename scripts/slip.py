@@ -74,12 +74,11 @@ def main():
     b = sp["bias"]
     live = ""
     try:
-        from smc_scanner.radar import CASH
-        import yfinance as yf
+        from smc_scanner.radar import live_price
         with contextlib.redirect_stderr(io.StringIO()):
-            h = yf.Ticker(CASH.get(sym) or uni[sym]).history(period="2d", interval="1m")
-        lo = 0.0 if sym in CASH else off
-        live = f" | LIVE {h.Close.iloc[-1] + lo:.{dec}f} at {pd.to_datetime(h.index, utc=True)[-1]:%H:%M} UTC"
+            lp = live_price(sym, off)
+        if lp:
+            live = f" | LIVE {lp[0]:.{dec}f} at {lp[1]:%H:%M} UTC"
     except Exception:  # noqa: BLE001
         pass
     print(f"RESCAN {sym} {now:%H:%M} UTC | 4H {b['htf']}, 1H {b['ltf']}, {b['zone']} | last closed candle {sp['price']}{live}")
