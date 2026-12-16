@@ -192,6 +192,10 @@ def test_brief_notes_trim_and_held_status():
     assert st["state"] == "open" and st["invalid_hit"] and np.isclose(st["pts"], -9.4)
     assert np.isclose(st["r"], -9.4 / 30.04) and np.isclose(st["gbp"], -9.4 * 0.43 * 100 / 1.25)
     assert held_status("XAUUSD", h, df, 0.0, 3716.0, {"GBPUSD": 1.25}, (3742.0, 3714.0))["state"] == "stopped"
+    # first pool: not hit while the lows stay above it, hit once price (or the forming hour) trades through it
+    hp = dict(h, model_pool=3640.77)
+    assert held_status("XAUUSD", hp, df, 0.0, 3705.0, {"GBPUSD": 1.25})["pool_hit"] is False
+    assert held_status("XAUUSD", hp, df, 0.0, 3705.0, {"GBPUSD": 1.25}, (3706.0, 3633.0))["pool_hit"] is True
     df.loc[idx[-1], "high"] = 3745.0
     assert held_status("XAUUSD", h, df, 0.0, 3721.0, {"GBPUSD": 1.25})["state"] == "stopped"
 

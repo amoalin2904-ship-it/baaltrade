@@ -80,6 +80,9 @@ def held_status(sym: str, h: dict, df: pd.DataFrame, off: float, now: float, rat
     invalid = h.get("model_invalid")
     if invalid:
         out["invalid_hit"] = (hi >= invalid) if short else (lo <= invalid)
+    pool = h.get("model_pool")
+    if pool:
+        out["pool_hit"] = (lo <= pool) if short else (hi >= pool)
     return out
 
 
@@ -156,7 +159,8 @@ def read_market(m: dict, note: str = "") -> list[tuple[int, str]]:
             elif h.get("model_invalid"):
                 L.append((1, f"Idea is invalidated above {_f(m, h['model_invalid'])}."))
             if h.get("model_pool"):
-                L.append((2, f"First liquidity pool on the way: {_f(m, h['model_pool'])}."))
+                L.append((2, f"First liquidity pool {_f(m, h['model_pool'])} has been taken." if h.get("pool_hit")
+                          else f"First liquidity pool on the way: {_f(m, h['model_pool'])}."))
         else:
             word = "stopped out" if h["state"] == "stopped" else "target reached"
             L.append((0, f"YOUR {h['dir']} {_f(m, h['entry'])}: the feed shows it {word}. "
