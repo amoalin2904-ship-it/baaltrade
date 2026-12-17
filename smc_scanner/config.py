@@ -70,6 +70,12 @@ class Params:
     disp_atr: float = 1.20     # candle body (in ATRs) that counts as displacement
     entry_mode: str = "ob_body"  # ob_body | ob_mid | fvg
     sl_buffer_atr: float = 0.10
+    # lower-timeframe discipline (all off by default, so the 1H/4H model is unchanged)
+    confirm_htf: str = ""        # a middle timeframe whose trend must also agree (e.g. "1h" with htf "4h")
+    fvg_stop: bool = False       # stop just beyond the far edge of the entry gap: if it is hit, the gap failed
+    require_killzone: bool = False
+    require_discount: bool = False  # buys only in the discount half of the HTF range, sells in the premium half
+    max_cost_r: float = 9.9      # skip setups whose round-trip cost is above this share of the stop distance
     min_risk_atr: float = 0.30
     max_risk_atr: float = 4.00
     # reward

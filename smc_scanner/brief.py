@@ -33,6 +33,9 @@ REASON = {
     "stale": "price had already revisited the order block",
     "risk": "the stop would have been {x:.1f} ATR away, outside the 0.3 to 4 ATR limit",
     "target": "no untouched liquidity at least {rr:g}R away to aim at",
+    "mid": "the middle-timeframe trend was not {w}",
+    "session": "it came outside the kill zones",
+    "location": "the entry was on the wrong side of the higher-timeframe range",
 }
 
 

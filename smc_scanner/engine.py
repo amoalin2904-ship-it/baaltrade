@@ -56,6 +56,8 @@ def backtest_symbol(symbol: str, df: pd.DataFrame, p: Params, cost: float = 0.0,
     for s in (detect_setups(df, p) if setups is None else setups):
         if s["score"] < p.min_score or s["idx"] <= busy_until:
             continue
+        if cost / s["risk"] > p.max_cost_r:       # the spread would eat too much of the stop
+            continue
         r = simulate(df, s, p, cost)
         if r["status"] in ("pending", "open"):
             continue

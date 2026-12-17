@@ -110,6 +110,24 @@ finds setups for you to judge, not as an automatic trading system.
 Conclusion: across 1H and 15m, ~7 years and 9–10 markets, this mechanical SMC model shows no
 edge, and on 15m costs make it a clear loser.
 
+### Stricter 15m variants (17 Dec 2026)
+`python scripts/ltf_study.py --data-dir data15`. Same data, costs included, today's defaults
+(min 1R, score 40 and up). New optional rules, all off by default: a bias stack
+(4H and 1H must agree), `fvg_stop` (stop just beyond the far edge of the entry gap, so a fill through it
+means the gap was not respected), kill-zone only, and a cost cap (skip setups whose spread is more than
+15% of the stop).
+
+| variant | setups / week (9 markets) | trades | win rate | before costs | after costs |
+|---|---:|---:|---:|---:|---:|
+| today's rules, 15m entry, 1H bias | 41 | 5,327 | 24% | +0.02R | −0.19R |
+| + 4H and 1H bias stack | 24 | 3,198 | 24% | +0.02R | −0.20R |
+| gap respected (16 variants) | 0.3 to 9 | 36 to 1,632 | 11 to 24% | −0.08 to +0.19R | −0.06 to −0.50R |
+
+Spread cost averaged 0.21R per trade on the loose version and 0.27R on the gap-stop version, which is
+larger than any before-cost result. No variant was positive after costs in both 2020–2024 and
+2025–2026; the few positive pieces were 30 to 140 trades, too few to trust. The news filter cannot be
+backtested here (no historical calendar), so it is not in these numbers.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).

@@ -20,6 +20,8 @@ is scored 0-100 and graded A+/A/B/C.
 """
 from __future__ import annotations
 
+import dataclasses
+
 from dataclasses import dataclass
 
 import numpy as np
@@ -128,6 +130,8 @@ def _long_setups(df: pd.DataFrame, p: Params, rej: list | None = None) -> list[d
     st = market_structure(df, n)
     ctx = htf_context(df, p)
     htf_trend, htf_hi, htf_lo = (ctx[k].values for k in ("htf_trend", "htf_hi", "htf_lo"))
+    mid_trend = (htf_context(df, dataclasses.replace(p, htf=p.confirm_htf))["htf_trend"].values
+                 if p.confirm_htf else None)
     sh_piv = np.flatnonzero(st.sh)
     sl_piv = np.flatnonzero(st.sl)
     out = []
@@ -142,6 +146,9 @@ def _long_setups(df: pd.DataFrame, p: Params, rej: list | None = None) -> list[d
             continue
         if p.require_htf and htf_trend[b] != 1:
             skip(b, "htf", level, kind)
+            continue
+        if mid_trend is not None and mid_trend[b] != 1:
+            skip(b, "mid", level, kind)
             continue
         atr_b = a[b]
         # 1) the pullback leg low between the broken swing high and the break
@@ -170,14 +177,24 @@ def _long_setups(df: pd.DataFrame, p: Params, rej: list | None = None) -> list[d
         if p.entry_mode == "ob_mid":
             entry = (h[ob] + l[ob]) / 2
         elif p.entry_mode == "fvg":
-            entry = l[f0 + 1]
+            entry = l[f0 + 1]                       # near edge of the gap
+        elif p.entry_mode == "fvg_mid":
+            entry = (h[f0 - 1] + l[f0 + 1]) / 2     # middle of the gap
         else:
             entry = max(o[ob], c[ob])
         # zone must still be fresh (not retraced into since the displacement)
-        if l[f0 + 1:b + 1].min() <= entry or c[b] <= entry:
+        if p.entry_mode.startswith("fvg"):
+            after = l[f0 + 2:b + 1]                  # candles after the gap formed
+            stale = bool(after.size and after.min() <= entry) or c[b] <= entry
+        else:
+            stale = l[f0 + 1:b + 1].min() <= entry or c[b] <= entry
+        if stale:
             skip(b, "stale", level, kind)
             continue
-        stop = min(l[leg_low], l[ob]) - p.sl_buffer_atr * atr_b
+        if p.fvg_stop:
+            stop = h[f0 - 1] - p.sl_buffer_atr * atr_b   # far edge of the gap
+        else:
+            stop = min(l[leg_low], l[ob]) - p.sl_buffer_atr * atr_b
         risk = entry - stop
         if not (p.min_risk_atr * atr_b <= risk <= p.max_risk_atr * atr_b):
             skip(b, "risk", level, kind, risk / atr_b)
@@ -210,6 +227,12 @@ def _long_setups(df: pd.DataFrame, p: Params, rej: list | None = None) -> list[d
         pd_pos = (entry - htf_lo[b]) / rng if np.isfinite(rng) and rng > 0 else np.nan
         discount = bool(np.isfinite(pd_pos) and pd_pos <= 0.5)
         kz = in_killzone(df.index[b], p)
+        if p.require_killzone and not kz:
+            skip(b, "session", level, kind)
+            continue
+        if p.require_discount and not discount:
+            skip(b, "location", level, kind)
+            continue
         score = 40 if htf_trend[b] == 1 else 25
         score += 20 if swept else 0
         score += 5 if kind == "CHoCH" else 0
