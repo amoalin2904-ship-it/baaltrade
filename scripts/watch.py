@@ -8,9 +8,11 @@
 Reads out/alerts.json (re-read when it changes), remembers fired alerts in out/fired.json.
 Gold is checked on GC=F plus the spot basis; NAS100/US30 on the real-time cash indices.
 
-Backup for GitHub's own cron, which is often 20 to 30 minutes late: from :35 each hour this also
-starts the "SMC alerts" workflow (new setups and follow-ups to Telegram), but only if GitHub has
-not already run it during this hour. A duplicate run is harmless; a skipped hour is not.
+Telegram timing: the alert job only reads CLOSED 1H candles, so it should run right after each close.
+GitHub's own cron is 20 to 55 minutes late, so this watcher starts the "SMC alerts" workflow itself as
+soon as it has scanned the new candle (about :04 each hour) and retries every minute if that fails.
+Setups and follow-ups then reach Telegram within a few minutes of the close. A duplicate run (the
+cron arriving later) is harmless; a missed hour is not.
 """
 import contextlib
 import io
@@ -84,14 +86,9 @@ def gh(*args):
 
 
 def dispatch(sent, now):
-    """Start the hourly alert workflow once per hour, unless GitHub's own schedule ran this hour."""
+    """Start the alert workflow once per hour, right after the 1H candle has closed and been scanned."""
     slot = now.floor("h").isoformat()
     if sent.get("slot") == slot:
-        return
-    r = gh("api", f"repos/{REPO}/actions/runs?event=schedule&per_page=1",
-           "--jq", ".workflow_runs[0].created_at // empty")
-    if r.returncode == 0 and r.stdout.strip() and pd.Timestamp(r.stdout.strip()) >= now.floor("h"):
-        sent.update(slot=slot, how="github schedule ran this hour")
         return
     r = gh("api", "-X", "POST", f"repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches", "-f", "ref=main")
     if r.returncode == 0:
@@ -136,7 +133,11 @@ def main():
             last_hour = now.floor("h")
             hourly(seen)
             SEEN.write_text(json.dumps(seen))
-        if now.minute >= 35 and sent.get("slot") != now.floor("h").isoformat():
+            now = pd.Timestamp.now(tz="UTC")
+        # Start the alert run as soon as this hour's candle is closed and scanned (about :04). The job
+        # reads the same Yahoo 1H bars this watcher just scanned, so a SETUP line here means it will
+        # send that setup. Retried every minute on failure; GHFAIL is printed after 5 failures.
+        if now.floor("h") == last_hour and now.minute >= 3 and sent.get("slot") != now.floor("h").isoformat():
             dispatch(sent, now)
             DISPATCHED.write_text(json.dumps(sent))
         time.sleep(EVERY)
