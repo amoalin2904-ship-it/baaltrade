@@ -36,7 +36,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("sym")
     ap.add_argument("--why", default="manual rescan")
-    ap.add_argument("--min-score", type=int, default=55)
+    ap.add_argument("--min-score", type=int, default=40, help="lowest score to show (40 = grade C, as the alert job sends)")
     ap.add_argument("--asof", help="replay: only use candles up to this UTC time")
     a = ap.parse_args()
     sym = a.sym.upper()
@@ -48,10 +48,15 @@ def main():
         df = df[df.index <= pd.Timestamp(a.asof, tz="UTC")]
     rates = {sym: float(df.close.iloc[-1])}
     rates["GBPUSD"] = rates[sym] if sym == "GBPUSD" else float(fetch(uni["GBPUSD"], p.ltf).close.iloc[-1])
+    # Live offsets, the ones the alert job uses. The copy stored in alerts.json dates from the last mark-up run
+    # and drifts (US30 moved 18 points in six days), which put this slip's levels off the Telegram alert's.
     try:
-        off = json.loads((OUT / "alerts.json").read_text())["offsets"].get(sym, 0.0)
-    except Exception:  # noqa: BLE001
         off = live_offsets().get(sym, 0.0)
+    except Exception:  # noqa: BLE001
+        try:
+            off = json.loads((OUT / "alerts.json").read_text())["offsets"].get(sym, 0.0)
+        except Exception:  # noqa: BLE001
+            off = 0.0
     res = scan_symbol(sym, df, p, off, lookback=60, min_score=a.min_score)
     sp = symbol_payload(sym, df, res, p, rates)
     dec = price_decimals(sym)
