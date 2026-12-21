@@ -6,10 +6,11 @@ import os
 import numpy as np
 import pandas as pd
 
-_TF = {"5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "2h": "2h",
-       "4h": "4h", "1d": "1D"}
+_TF = {"1m": "1min", "3m": "3min", "5m": "5min", "10m": "10min", "15m": "15min", "30m": "30min",
+       "1h": "1h", "2h": "2h", "4h": "4h", "1d": "1D"}
 # Longest history Yahoo serves per interval (and the interval we download)
-_YF = {"5m": ("5m", "59d"), "15m": ("15m", "59d"), "30m": ("30m", "59d"),
+_YF = {"1m": ("1m", "7d"), "3m": ("1m", "7d"), "10m": ("1m", "7d"),          # 3m and 10m are built from the 1m bars
+       "5m": ("5m", "59d"), "15m": ("15m", "59d"), "30m": ("30m", "59d"),
        "1h": ("1h", "720d"), "2h": ("1h", "720d"), "4h": ("1h", "720d"),
        "1d": ("1d", "10y")}
 

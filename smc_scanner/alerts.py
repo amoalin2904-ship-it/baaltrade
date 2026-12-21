@@ -18,6 +18,7 @@ import requests
 
 from .config import Params, price_decimals
 from .engine import simulate
+from .execnow import execute_lines, market_view, not_now_line
 from .smc import detect_setups
 
 GRADES = {"A+": 3, "A": 2, "B": 1, "C": 0}
@@ -146,9 +147,13 @@ def _terms(off: float) -> str:
     return f"\nPrices are in broker terms (Yahoo feed {off:+.2f}); check your platform." if off else ""
 
 
-def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0.0):
+def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0.0, mkt: dict | None = None):
+    """`mkt` (from market_view, broker terms) adds the market-order view: EXECUTE NOW when the trade still
+    pays at least min_rr from the price right now, otherwise a one-line 'not now' with the reason."""
     arrow = "BUY" if s["direction"] == "LONG" else "SELL"
-    title = f"[{s['grade']} {s['score']}] {arrow} LIMIT {sym}  1:{s['rr']:.1f}"
+    go = bool(mkt and mkt.get("ok"))
+    title = (f"[{s['grade']} {s['score']}] {arrow} {sym} - EXECUTE NOW at market  1:{mkt['rr']:.1f}" if go
+             else f"[{s['grade']} {s['score']}] {arrow} LIMIT {sym}  1:{s['rr']:.1f}")
     why = [s["kind"]]
     if s["swept"]:
         why.append("liquidity sweep")
@@ -158,17 +163,22 @@ def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0
         why.append("discount" if s["direction"] == "LONG" else "premium")
     if s["killzone"]:
         why.append("kill zone")
-    body = "\n".join([
-        f"Entry   {_f(sym, s['entry'], off)}  (limit at order block)",
-        f"Stop    {_f(sym, s['sl'], off)}",
-        f"Target  {_f(sym, s['tp'], off)}   (1:{s['rr']:.1f})",
-        f"1st liq {_f(sym, s['tp1'], off)}",
-        f"Price   {_f(sym, price, off)}  ({abs(price - s['entry']) / s['atr']:.1f} ATR from entry)",
-        f"Setup   {', '.join(why)}",
-        f"TF      {p.ltf} entry / {p.htf} bias, formed {s['time']:%a %d %b %H:%M} UTC",
-        f"Valid   {p.fill_window} bars",
-    ]) + _terms(off)
-    return title, body
+    dec = price_decimals(sym)
+    lines = []
+    if go:      # the market order comes first; the limit order is the fallback it points to
+        lines += execute_lines(lambda x: f"{x:.{dec}f}", mkt, mkt.get("lots"), mkt.get("risk_gbp"), s["rr"])
+    else:
+        lines += [f"Entry   {_f(sym, s['entry'], off)}  (limit at order block)",
+                  f"Stop    {_f(sym, s['sl'], off)}",
+                  f"Target  {_f(sym, s['tp'], off)}   (1:{s['rr']:.1f})"]
+    lines += [f"1st liq {_f(sym, s['tp1'], off)}",
+              f"Price   {_f(sym, price, off)}  ({abs(price - s['entry']) / s['atr']:.1f} ATR from entry)"]
+    if mkt and not go:
+        lines.append(not_now_line(mkt))
+    lines += [f"Setup   {', '.join(why)}",
+              f"TF      {p.ltf} entry / {p.htf} bias, formed {s['time']:%a %d %b %H:%M} UTC",
+              f"Valid   {p.fill_window} bars"]
+    return title, "\n".join(lines) + _terms(off)
 
 
 def update_message(sym: str, s: dict, status: str, r: float | None, off: float = 0.0):
@@ -186,13 +196,40 @@ def key(sym: str, s: dict) -> str:
     return f"{sym}|{s['direction']}|{s['time']:%Y-%m-%dT%H:%M}"
 
 
+def _rates(data: dict) -> dict:
+    """Latest close of every market, for converting a stop distance into lots (GBPUSD defaulted)."""
+    r = {k: float(d.close.iloc[-1]) for k, d in data.items() if len(d)}
+    r.setdefault("GBPUSD", 1.27)
+    return r
+
+
+def market_now(sym: str, s: dict, p: Params, off: float, live, rates: dict) -> dict:
+    """Would a market order at the price right now still be a valid trade? `live(sym)` returns
+    (price in broker terms, age of that quote in minutes) or None. Prices in the result are broker terms."""
+    from .config import GOLD, INDICES
+    from .radar import ticket_dist
+    q = live(sym)
+    if sym in GOLD or sym in INDICES:
+        if off == 0.0:          # no futures-to-broker offset: the levels are in futures terms, so no market view
+            q = None
+    price, age = q if q else (s["entry"] + off, None)
+    m = market_view(s["direction"], s["entry"] + off, s["sl"] + off, s["tp"] + off, price, s["atr"],
+                    p.min_rr, p.max_risk_atr, age)
+    if m["ok"]:
+        m.update(ticket_dist(sym, m["risk"], m["reward"], rates))
+    return m
+
+
 def check(data: dict, p: Params, state: dict, min_grade: str = "B",
           lookback: int = 6, track_bars: int = 400, attach: list | None = None,
-          offs: dict | None = None) -> list[tuple[str, str]]:
+          offs: dict | None = None, live=None) -> list[tuple[str, str]]:
     """Compare current setups with `state` (mutated) and return messages to send.
     New setups are reported only if formed in the last `lookback` bars and still waiting.
-    `offs` shifts prices into broker terms (gold, NAS100, US30), as the chart images already are."""
+    `offs` shifts prices into broker terms (gold, NAS100, US30), as the chart images already are.
+    `live` (optional) is a function sym -> (live price in broker terms, quote age in minutes) or None; with
+    it, a new setup whose market order is still worth at least min_rr gets the EXECUTE NOW text."""
     msgs = []
+    rates = _rates(data)
     first_run = not state
     for sym, df in data.items():
         if len(df) < 300:
@@ -207,9 +244,15 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
             status = r["status"]
             if k not in state:
                 if status == "pending" and s["idx"] >= last - lookback:
-                    msgs.append(new_setup_message(sym, s, price, p, off))
+                    mkt = None
+                    if live is not None:
+                        try:
+                            mkt = market_now(sym, s, p, off, live, rates)
+                        except Exception as e:  # noqa: BLE001  (the plain alert must still go out)
+                            print(f"[execnow] {sym}: {e}", flush=True)
+                    msgs.append(new_setup_message(sym, s, price, p, off, mkt))
                     if attach is not None:
-                        attach.append((len(msgs) - 1, sym, s))
+                        attach.append((len(msgs) - 1, sym, dict(s, mkt=mkt)))
                     state[k] = "pending"
                 elif first_run and status == "open":
                     state[k] = "open"  # already running when alerts started: track silently
@@ -249,6 +292,20 @@ def _offsets() -> dict:
         return {}
 
 
+def live_quotes(offs: dict):
+    """A function sym -> (price in broker terms, age in minutes) | None, fetching each market once."""
+    from .radar import live_price
+    cache = {}
+
+    def get(sym):
+        if sym not in cache:
+            lp = live_price(sym, offs.get(sym, 0.0))
+            cache[sym] = None if not lp else (
+                lp[0], (pd.Timestamp.now(tz="UTC") - lp[1]).total_seconds() / 60)
+        return cache[sym]
+    return get
+
+
 def _images(attach: list, data: dict, p: Params, offs: dict | None = None) -> dict:
     """index -> (png, title, caption) for new-setup messages; failures fall back to plain text."""
     from pathlib import Path
@@ -260,7 +317,7 @@ def _images(attach: list, data: dict, p: Params, offs: dict | None = None) -> di
         try:
             png, pick = render_setup(sym, s, data, p, Path("alert_images"), offs.get(sym, 0.0))
             if png:
-                out[i] = (png, *slip_text(sym, pick, offs.get(sym, 0.0)))
+                out[i] = (png, *slip_text(sym, pick, offs.get(sym, 0.0), s.get("mkt")))
         except Exception as e:  # noqa: BLE001
             print(f"[image] {sym}: {e}", flush=True)
     return out
@@ -284,13 +341,20 @@ def send_test(data: dict, p: Params, notifiers: list):
         print("test: no replayable setup found", flush=True)
         return
     sym, s, cut = pick
-    imgs = _images([(0, sym, s)], cut, p)
-    title, body = new_setup_message(sym, s, cut[sym].close.iloc[-1], p)
-    title = "TEST (replay of a past setup): " + title
+    last = float(cut[sym].close.iloc[-1])
+    # show the market-order view too (as if the replay's last close were live), so both formats get tested
+    from .radar import ticket_dist
+    mkt = market_view(s["direction"], s["entry"], s["sl"], s["tp"], last, s["atr"], p.min_rr, p.max_risk_atr, 0.0)
+    if mkt["ok"]:
+        mkt.update(ticket_dist(sym, mkt["risk"], mkt["reward"], _rates(cut)))
+    imgs = _images([(0, sym, dict(s, mkt=mkt))], cut, p)
+    title, body = new_setup_message(sym, s, last, p, 0.0, mkt)
+    mark = "TEST - NOT A SIGNAL, DO NOT TRADE (replay of a past setup): "
+    title = mark + title
     for n in notifiers:
         if 0 in imgs and hasattr(n, "send_photo"):
             png, t2, b2 = imgs[0]
-            if n.send_photo(png, "TEST (replay of a past setup): " + t2, b2):
+            if n.send_photo(png, mark + t2, b2):
                 continue
         n.send(title, body)
     if 0 not in imgs:
@@ -311,7 +375,7 @@ def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min:
             data = load()
             state = load_state(state_path)
             attach, offs = [], _offsets()
-            msgs = check(data, p, state, min_grade, attach=attach, offs=offs)
+            msgs = check(data, p, state, min_grade, attach=attach, offs=offs, live=live_quotes(offs))
             imgs = (_images(attach, data, p, offs) if any(hasattr(n, "send_photo") for n in notifiers)
                     else {})
             for i, (title, body) in enumerate(msgs):

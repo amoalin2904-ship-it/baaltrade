@@ -153,6 +153,66 @@ more to the target at the entry price.
   trade on a 2h stop and 0.20R on a 1m-swing stop.
 * This tests mechanical rules only. Discretionary reading of the 15m and 1m charts is not covered.
 
+### Market entries on 1, 3, 5, 10 and 15 minute charts (21 Dec 2026)
+Question: can the model be executed on the lower charts with market orders, and does that beat the 1H limit order we alert on?
+`python scripts/dl1m.py data1m EURUSD,...`, then `python scripts/ltf_market_study.py all rows.csv` and
+`python scripts/ltf_market_summary.py rows.csv --delay 3 --compact` (also `--cap`, `--paired`, `--by sym|grade|year MODEL TF`).
+Same data as above (HistData 1-minute bars, Jan 2020 to Nov 2026, 9 markets, no Dow), costs included, every stop and target walked
+on the 1-minute bars (stop first when one bar touches both), one position per market at a time, market order 3 minutes after the
+signal candle closes (1 and 5 minutes tell the same story). Nothing was tuned: the trigger lengths and windows were fixed before the first run.
+
+* **V0** today's alerts: 1H setup, limit order at the order block. **B0** the same setups, market order right after the signal, the setup's
+  own stop and target, only when 1R or more is still left from the market price.
+* **A** the whole model run on the 1, 3, 5, 10 or 15 minute chart itself (4H and 1H bias), market order at the next bar's open, RR 1 or
+  better from there. **A-lim** the same signals as limit orders.
+* **B** 1H setup, then the first break of structure on the lower chart (close beyond the previous 10, 8, 12, 6, 8 bars for 1, 3, 5, 10,
+  15m) within 60 minutes (120 for 10 and 15m), market order, the 1H stop and target.
+* **C1** 1H setup, wait for price to pull back into the order block, then the first lower-chart break of structure, market order, the 1H
+  stop. **C2** the same with a tight stop under the pullback low.
+
+| Variant | Chart | Trades | /week | Win | Gross R | Net R | 95% range | Net R, spread <= 15% of stop (trades) |
+|---|---|--:|--:|--:|--:|--:|---|--:|
+| V0  1H limit (today's alerts) | 1H | 1,278 | 3.6 | 22% | -0.09 | **-0.18** | -0.29 to -0.08 | -0.12 (1,061) |
+| B0  1H signal, market at once | 1H | 561 | 1.6 | 43% | +0.08 | **+0.04** | -0.07 to +0.14 | +0.04 (559) |
+| A-lim  model on the LTF chart, limit | 1m | 68,516 | 191.4 | 22% | -0.01 | **-0.98** | -1.00 to -0.97 | -0.14 (2,957) |
+| A-lim  model on the LTF chart, limit | 3m | 19,275 | 53.8 | 23% | -0.02 | **-0.55** | -0.57 to -0.52 | -0.08 (2,333) |
+| A-lim  model on the LTF chart, limit | 5m | 10,637 | 29.7 | 22% | -0.07 | **-0.48** | -0.52 to -0.44 | -0.11 (1,874) |
+| A-lim  model on the LTF chart, limit | 10m | 4,996 | 14.0 | 22% | -0.04 | **-0.31** | -0.37 to -0.26 | -0.16 (1,552) |
+| A-lim  model on the LTF chart, limit | 15m | 3,379 | 9.4 | 24% | +0.02 | **-0.20** | -0.27 to -0.13 | -0.05 (1,477) |
+| A  model on the LTF chart, market | 1m | 50,447 | 140.9 | 32% | +0.10 | **-1.25** | -1.63 to -0.99 | -0.12 (5,864) |
+| A  model on the LTF chart, market | 3m | 11,567 | 32.3 | 36% | +0.01 | **-0.33** | -0.36 to -0.30 | -0.10 (3,605) |
+| A  model on the LTF chart, market | 5m | 5,865 | 16.4 | 36% | -0.03 | **-0.26** | -0.29 to -0.22 | -0.11 (2,652) |
+| A  model on the LTF chart, market | 10m | 2,519 | 7.0 | 37% | -0.05 | **-0.18** | -0.23 to -0.13 | -0.12 (1,779) |
+| A  model on the LTF chart, market | 15m | 1,605 | 4.5 | 36% | -0.08 | **-0.18** | -0.24 to -0.12 | -0.19 (1,314) |
+| B  1H setup + LTF break, market | 1m | 558 | 1.6 | 42% | +0.05 | **+0.01** | -0.09 to +0.12 | +0.02 (553) |
+| B  1H setup + LTF break, market | 3m | 318 | 0.9 | 43% | +0.04 | **+0.01** | -0.13 to +0.14 | +0.01 (317) |
+| B  1H setup + LTF break, market | 5m | 172 | 0.5 | 42% | +0.01 | **-0.03** | -0.21 to +0.15 | -0.02 (171) |
+| B  1H setup + LTF break, market | 10m | 235 | 0.7 | 39% | -0.06 | **-0.10** | -0.26 to +0.05 | -0.10 (232) |
+| B  1H setup + LTF break, market | 15m | 161 | 0.4 | 42% | -0.00 | **-0.04** | -0.22 to +0.15 | -0.03 (160) |
+| C1  1H setup, pullback + LTF break | 1m | 940 | 2.6 | 25% | -0.07 | **-0.14** | -0.26 to -0.03 | -0.11 (834) |
+| C1  1H setup, pullback + LTF break | 3m | 559 | 1.6 | 29% | -0.04 | **-0.10** | -0.24 to +0.03 | -0.08 (523) |
+| C1  1H setup, pullback + LTF break | 5m | 148 | 0.4 | 32% | -0.04 | **-0.09** | -0.33 to +0.17 | -0.10 (146) |
+| C1  1H setup, pullback + LTF break | 10m | 308 | 0.9 | 34% | +0.12 | **+0.06** | -0.13 to +0.27 | +0.00 (296) |
+| C1  1H setup, pullback + LTF break | 15m | 93 | 0.3 | 41% | +0.15 | **+0.11** | -0.18 to +0.42 | +0.13 (92) |
+| C2  = C1 with tight stop | 1m | 1,018 | 2.8 | 14% | +0.05 | **-0.19** | -0.40 to +0.04 | -0.08 (494) |
+| C2  = C1 with tight stop | 3m | 660 | 1.8 | 18% | -0.05 | **-0.18** | -0.36 to +0.02 | -0.22 (459) |
+| C2  = C1 with tight stop | 5m | 203 | 0.6 | 24% | -0.08 | **-0.17** | -0.43 to +0.12 | -0.16 (177) |
+| C2  = C1 with tight stop | 10m | 402 | 1.1 | 26% | +0.13 | **+0.04** | -0.18 to +0.29 | +0.06 (350) |
+| C2  = C1 with tight stop | 15m | 144 | 0.4 | 37% | +0.21 | **+0.15** | -0.14 to +0.45 | +0.18 (140) |
+
+* The model run on the lower charts has no edge before costs (gross -0.08R to +0.10R) and the spread takes 0.1R (15m) to 0.5R (1m) of every
+  trade: the median EURUSD stop is about 2 pips on the 1m chart, 4 on 3m, 6 on 5m, 10 on 10m and 12 on 15m against a 0.8 pip spread, and 89%
+  of 1m signals have a spread above 15% of the stop. Net result: negative on every chart, worse the smaller it gets.
+* Using the lower chart only to time a 1H setup (B, C1, C2) stays inside the noise. C1 10m/15m and C2 15m look positive (+0.06R to +0.15R) but
+  have 93 to 308 trades and 95% ranges of roughly -0.15R to +0.45R, and they are the best looking of 25 variants tried, so expect them to shrink.
+* Against entering at once on the very same setups (`--paired`), waiting for a lower-chart break (B) does not help (-0.00R to -0.14R). The
+  pullback variants beat entering at once only on setups where price did pull back into the order block, and those are exactly the ones where
+  entering at once lost (about -0.5R on 1m); the setups that never pulled back were entering-at-once winners. That is a run-or-pullback split,
+  not a better entry technique.
+* Entering at once (B0) is about +0.04R a trade, 1.6 trades a week over 9 markets, 95% range -0.07R to +0.14R, so not distinguishable from zero;
+  by grade A+ +0.06R, A +0.18R, B +0.03R, C -0.04R (better for the higher grades, small samples); by year -0.09R to +0.28R.
+* Not covered: news, discretionary reading of the lower charts, gold and indices at real-time prices, the Dow.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).
@@ -185,6 +245,19 @@ is the slip as text. If rendering fails the plain-text alert is sent instead.
   your own platform and set it as a repository variable if it drifts), NAS100/US30 by the cash index basis.
 * Locally: `python scripts/markup.py` (map of all markets + alert levels), `python scripts/slip.py XAUUSD`
   (full rescan + slip), `python scripts/watch.py` (price-level watcher).
+
+### EXECUTE NOW (market-order view)
+Every new-setup alert is still a limit order at the order block. When the price right now still pays at least `min_rr` (1:1) from the same stop
+and target, the alert is headed `[A+ 90] SELL USDJPY - EXECUTE NOW at market  1:1.9` and starts with the market order: price, stop, target, lots for
+1% risk, "skip it if price is already beyond ...", and the limit order as the alternative. When it does not, the normal limit alert gets one
+extra line, e.g. `Market  not now: only 1:0.4 left from here (needs 1:1) - keep the limit`. The rules (`smc_scanner/execnow.py`): the quote must
+be at most 3 minutes old, price between stop and target, reward at least 1R from here, stop no more than 4 ATR away.
+
+* Gold has no real-time quote here (Yahoo's spot gold ticker has no data and the futures feed runs about 10 minutes late), and NAS100/US30 only have
+  one while their cash market is open (14:30-21:00 UTC). Those alerts say "price feed is N min old" instead of EXECUTE NOW. An FXCM feed would fix it.
+* EXECUTE NOW is the B0 case above: about +0.04R a trade, not distinguishable from zero. It tells you the entry is still valid by the model's
+  rules, not that the trade has an edge.
+* Test messages from the workflow (`test: true`) start with `TEST - NOT A SIGNAL, DO NOT TRADE`.
 
 ### Market brief: everything the model is thinking, on Telegram
 

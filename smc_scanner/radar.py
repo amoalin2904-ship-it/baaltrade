@@ -142,15 +142,19 @@ def usd_per_unit(sym: str, rates: dict) -> float:
     return 100_000.0
 
 
-def ticket(sym: str, s: dict, rates: dict, off: float) -> dict:
-    dist = abs(s["entry"] - s["sl"])
+def ticket_dist(sym: str, risk: float, reward: float, rates: dict) -> dict:
+    """Lots so that `risk` (price units from entry to stop) costs RISK_PCT of the account."""
     unit = usd_per_unit(sym, rates)
     gbpusd = rates["GBPUSD"]
     risk_usd = ACCOUNT_GBP * RISK_PCT / 100 * gbpusd
-    lots = math.floor(risk_usd / (dist * unit) * 100) / 100
-    return dict(lots=lots, risk_gbp=lots * dist * unit / gbpusd,
-                reward_gbp=lots * abs(s["tp"] - s["entry"]) * unit / gbpusd,
+    lots = math.floor(risk_usd / (risk * unit) * 100) / 100
+    return dict(lots=lots, risk_gbp=lots * risk * unit / gbpusd,
+                reward_gbp=lots * reward * unit / gbpusd,
                 account=ACCOUNT_GBP, risk_pct=RISK_PCT)
+
+
+def ticket(sym: str, s: dict, rates: dict, off: float) -> dict:
+    return ticket_dist(sym, abs(s["entry"] - s["sl"]), abs(s["tp"] - s["entry"]), rates)
 
 
 def explain(sym: str, s: dict, df: pd.DataFrame, off: float, p: Params) -> list[dict]:

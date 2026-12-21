@@ -358,3 +358,155 @@ def test_every_signal_message_starts_with_its_grade_and_c_grade_exists():
             assert new_setup_message("EURUSD", s, float(df.close.iloc[-1]), P)[0].startswith(tag)
             assert update_message("EURUSD", s, "win", 2.0)[0].startswith(tag)
     assert "C" in seen and not P.require_sweep and P.min_score == 40
+
+
+# ---------------------------------------------------------------- EXECUTE NOW (market-order view)
+def test_market_view_geometry_and_skip_price():
+    from smc_scanner.execnow import market_view
+    # long: stop 1.0990, target 1.1040; reward:risk from the price now must be at least 1
+    ok = market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1010, 0.0010)
+    assert ok["ok"] and abs(ok["rr"] - 1.5) < 1e-9 and abs(ok["skip_price"] - 1.1015) < 1e-9
+    edge = market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1015, 0.0010)
+    assert abs(edge["rr"] - 1.0) < 1e-9 and edge["ok"]
+    assert not market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1020, 0.0010)["ok"]          # only 1:0.8 left
+    assert "keep the limit" in market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1020, 0.0010)["reason"]
+    assert "past the stop" in market_view("LONG", 1.1000, 1.0990, 1.1040, 1.0985, 0.0010)["reason"]
+    assert "past the target" in market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1045, 0.0010)["reason"]
+    assert "ATR away" in market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1010, 0.0003)["reason"]
+    # a quote more than 3 minutes old (gold / index futures run ~10 min late) is not "now"
+    old = market_view("LONG", 1.1000, 1.0990, 1.1040, 1.1010, 0.0010, age_min=10.0)
+    assert not old["ok"] and "10 min old" in old["reason"]
+    assert "no live quote" in market_view("LONG", 1.1, 1.099, 1.104, 1.101, 0.001, age_min=None)["reason"]
+    # short mirrors it
+    sh = market_view("SHORT", 1.1000, 1.1010, 1.0960, 1.0990, 0.0010)
+    assert sh["ok"] and abs(sh["rr"] - 1.5) < 1e-9 and abs(sh["skip_price"] - 1.0985) < 1e-9
+    assert not market_view("SHORT", 1.1000, 1.1010, 1.0960, 1.0984, 0.0010)["ok"]
+    # a stricter min_rr moves the skip price toward the stop
+    assert abs(market_view("LONG", 1.1, 1.099, 1.104, 1.101, 0.001, min_rr=2.0)["skip_price"] - 1.1006666) < 1e-6
+
+
+def _moderate_pending(df):
+    """A pending setup right after it formed whose stop-to-target span is small enough to be tradable at market."""
+    for s in detect_setups(df, P):
+        if (s["grade"] in ("A+", "A", "B") and s["idx"] >= 300 and abs(s["tp"] - s["sl"]) <= 9 * s["atr"]
+                and simulate(df.iloc[:s["idx"] + 2], s, P)["status"] == "pending"):
+            return s
+    raise AssertionError("no suitable setup in the synthetic data")
+
+
+def test_new_setup_message_says_execute_now_only_when_the_market_still_pays():
+    from smc_scanner.execnow import market_view
+    from smc_scanner.alerts import new_setup_message
+    df = synthetic("EURUSD", 5000, seed=21)
+    s = _moderate_pending(df)
+    px = float(df.close.iloc[s["idx"] + 1])
+    S, T = s["sl"], s["tp"]
+    now = S + (T - S) / 3.0                                   # one third of the way to the target: 1:2 left
+    m = market_view(s["direction"], s["entry"], S, T, now, s["atr"], P.min_rr, P.max_risk_atr, 0.5)
+    m.update(lots=0.37, risk_gbp=1000.0)
+    tag = f"[{s['grade']} {s['score']}] "
+    title, body = new_setup_message("EURUSD", s, px, P, 0.0, m)
+    assert title.startswith(tag) and "EXECUTE NOW" in title and " LIMIT " not in title
+    assert "EXECUTE NOW - " in body and f"{now:.5f}" in body and "Lots    0.37" in body
+    assert "Skip it if price is already" in body and "Or wait:" in body and "LIMIT" in body
+    assert not any(ch in title + body for ch in "<>&")        # Telegram parses these messages as HTML
+    # not worth it now: the plain limit alert plus one line saying why
+    late = market_view(s["direction"], s["entry"], S, T, now, s["atr"], P.min_rr, P.max_risk_atr, 10.0)
+    title2, body2 = new_setup_message("EURUSD", s, px, P, 0.0, late)
+    assert title2.startswith(tag) and " LIMIT " in title2 and "EXECUTE" not in title2 + body2
+    assert "Market  not now: price feed is 10 min old" in body2 and "Entry   " in body2
+    # no market view at all: exactly the old message
+    title3, body3 = new_setup_message("EURUSD", s, px, P)
+    assert title3 == title2 and "Market" not in body3 and "Entry   " in body3
+    # broker offset: prices in the market view are already broker terms and are not shifted twice
+    m2 = market_view(s["direction"], s["entry"] - 0.05, S - 0.05, T - 0.05, now - 0.05, s["atr"], P.min_rr, P.max_risk_atr, 0.5)
+    t4, b4 = new_setup_message("EURUSD", s, px, P, -0.05, m2)
+    assert f"{now - 0.05:.5f}" in b4 and f"{now - 0.10:.5f}" not in b4
+
+
+def test_check_attaches_the_market_view_and_never_loses_the_alert(monkeypatch, capsys):
+    from smc_scanner.alerts import check
+    from smc_scanner.snapshot import build_page, slip_text
+    df = synthetic("EURUSD", 5000, seed=21)
+    data = {"EURUSD": df, "GBPUSD": synthetic("GBPUSD", 5000, seed=4)}
+    s0 = _moderate_pending(df)
+    cut = {k: v.iloc[:s0["idx"] + 2] for k, v in data.items()}
+    now = s0["sl"] + (s0["tp"] - s0["sl"]) / 3.0
+    kw = dict(lookback=3, track_bars=10_000)
+    attach = []
+    msgs = check(cut, P, {}, "B", attach=attach, live=lambda sym: (now, 0.5), **kw)
+    title, body = msgs[0]
+    assert "EXECUTE NOW" in title and attach[0][2]["mkt"]["ok"] and attach[0][2]["mkt"]["lots"] > 0
+    # the same market view feeds the photo caption, which must stay inside Telegram's 1000 characters
+    html, pick = build_page("EURUSD", attach[0][2], cut, P)
+    t2, b2 = slip_text("EURUSD", pick, 0.0, attach[0][2]["mkt"])
+    assert t2.startswith(f"[{s0['grade']} {s0['score']}] ") and "EXECUTE NOW" in t2 and "Lots" in b2
+    assert len(f"<b>{t2}</b>\n<pre>{b2}</pre>") <= 1000 and not any(ch in t2 + b2 for ch in "<>&")
+    t3, b3 = slip_text("EURUSD", pick, 0.0, dict(attach[0][2]["mkt"], ok=False, reason="only 1:0.4 left"))
+    assert " LIMIT " in t3 and "Market  not now: only 1:0.4 left" in b3 and "Lots" in b3
+    assert slip_text("EURUSD", pick) == slip_text("EURUSD", pick, 0.0, None) and " LIMIT " in slip_text("EURUSD", pick)[0]
+    # no quote -> a 'not now' line; a quote function that blows up -> the plain alert still goes out
+    msgs = check(cut, P, {}, "B", live=lambda sym: None, **kw)
+    assert " LIMIT " in msgs[0][0] and "no live quote" in msgs[0][1]
+
+    def boom(sym):
+        raise RuntimeError("feed down")
+    msgs = check(cut, P, {}, "B", live=boom, **kw)
+    assert len(msgs) == 1 and " LIMIT " in msgs[0][0] and "Market" not in msgs[0][1]
+    assert "[execnow] EURUSD: feed down" in capsys.readouterr().out
+    assert " LIMIT " in check(cut, P, {}, "B", **kw)[0][0]
+
+
+def test_live_quotes_reports_age_and_asks_each_market_once(monkeypatch):
+    from smc_scanner import radar
+    from smc_scanner.alerts import live_quotes
+    calls = []
+
+    def fake(sym, off=0.0):
+        calls.append(sym)
+        if sym == "EURUSD":
+            return 1.1, pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=2), 1.11, 1.09
+        return None
+    monkeypatch.setattr(radar, "live_price", fake)
+    get = live_quotes({})
+    px, age = get("EURUSD")
+    assert px == 1.1 and 1.9 < age < 2.2 and get("EURUSD")[0] == 1.1 and get("GBPUSD") is None and get("GBPUSD") is None
+    assert calls == ["EURUSD", "GBPUSD"]
+
+
+def test_ticket_from_distances_matches_ticket_and_sizes_a_market_order():
+    from smc_scanner.radar import ticket, ticket_dist
+    rates = {"GBPUSD": 1.27, "USDJPY": 160.0}
+    a = ticket("USDJPY", dict(entry=161.816, sl=161.951, tp=160.783), rates, 0.0)
+    b = ticket_dist("USDJPY", 161.951 - 161.816, 161.816 - 160.783, rates)
+    assert a == b
+    c = ticket_dist("USDJPY", 161.951 - 161.55, 161.55 - 160.783, rates)       # a market order has a wider stop
+    assert c["lots"] < a["lots"] and abs(c["risk_gbp"] - 1000) < 5
+
+
+def test_no_execute_now_for_gold_or_indices_without_a_broker_offset():
+    from smc_scanner.alerts import market_now, _rates
+    df = synthetic("EURUSD", 5000, seed=21)
+    s = _moderate_pending(df)
+    now = s["sl"] + (s["tp"] - s["sl"]) / 3.0
+    rates = _rates({"EURUSD": df})
+    assert market_now("EURUSD", s, P, 0.0, lambda sym: (now, 0.5), rates)["ok"]
+    for sym in ("NAS100", "US30", "XAUUSD"):
+        m = market_now(sym, s, P, 0.0, lambda sym: (now, 0.5), rates)
+        assert not m["ok"] and "no live quote" in m["reason"]
+
+
+def test_run_wires_live_quotes_into_the_alert(monkeypatch, capsys, tmp_path):
+    from smc_scanner import alerts, radar
+    df = synthetic("EURUSD", 5000, seed=21)
+    s0 = _moderate_pending(df)
+    cut = {"EURUSD": df.iloc[:s0["idx"] + 2]}
+    now = s0["sl"] + (s0["tp"] - s0["sl"]) / 3.0
+    monkeypatch.setattr(alerts, "_offsets", lambda: {})
+    monkeypatch.setattr(radar, "live_price", lambda sym, off=0.0: (
+        now, pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=1), now, now))
+    for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_HOST"):
+        monkeypatch.delenv(k, raising=False)
+    alerts.run(lambda: cut, P, str(tmp_path / "state.json"), "C", loop=False, every_min=60)
+    out = capsys.readouterr().out
+    assert "EXECUTE NOW at market" in out and "checked 1 markets, 1 alert(s)" in out

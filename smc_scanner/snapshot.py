@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import Params
+from .config import Params, price_decimals
+from .execnow import execute_lines, not_now_line
 from .radar import scan_symbol, symbol_payload
 from .render import build_html
 
@@ -114,15 +115,30 @@ def render_setup(sym: str, s: dict, data: dict, p: Params, out_dir: Path, off: f
     return png, pick
 
 
-def slip_text(sym: str, u: dict, off: float = 0.0) -> tuple[str, str]:
+def slip_text(sym: str, u: dict, off: float = 0.0, mkt: dict | None = None) -> tuple[str, str]:
+    """Photo caption. `mkt` (market_view, broker terms) turns it into an EXECUTE NOW slip when a market
+    order at the price right now still pays at least min_rr; otherwise a 'not now' line is added."""
     t, sh = u["ticket"], u["dir"] == "SHORT"
-    title = f"[{u['grade']} {u['score']}] {'SELL' if sh else 'BUY'} LIMIT {sym}  1:{u['rr']}"
+    side = "SELL" if sh else "BUY"
+    go = bool(mkt and mkt.get("ok"))
     why = ", ".join(c["label"] for c in u["checks"] if c["pts"])
-    lines = [f"Entry   {u['entry']}", f"Stop    {u['sl']}", f"Target  {u['tp']}"]
-    if u.get("tp1") is not None:
-        lines.append(f"1st pool {u['tp1']}")
-    lines += [f"Lots    {t['lots']:.2f}  (risk GBP {t['risk_gbp']:,.0f}, {t['risk_pct']}% of {t['account']:,.0f})",
-              f"Reward  GBP {t['reward_gbp']:,.0f}", f"Valid   until {u['expiresTxt']}", f"Why     {why}"]
+    if go:
+        dec = price_decimals(sym)
+        title = f"[{u['grade']} {u['score']}] {side} {sym} - EXECUTE NOW at market  1:{mkt['rr']:.1f}"
+        lines = execute_lines(lambda x: f"{x:.{dec}f}", mkt, mkt.get("lots"), mkt.get("risk_gbp"), u["rr"])
+        if u.get("tp1") is not None:
+            lines.append(f"1st pool {u['tp1']}")
+        lines += [f"Valid   until {u['expiresTxt']}", f"Why     {why}"]
+    else:
+        title = f"[{u['grade']} {u['score']}] {side} LIMIT {sym}  1:{u['rr']}"
+        lines = [f"Entry   {u['entry']}", f"Stop    {u['sl']}", f"Target  {u['tp']}"]
+        if u.get("tp1") is not None:
+            lines.append(f"1st pool {u['tp1']}")
+        lines += [f"Lots    {t['lots']:.2f}  (risk GBP {t['risk_gbp']:,.0f}, {t['risk_pct']}% of {t['account']:,.0f})",
+                  f"Reward  GBP {t['reward_gbp']:,.0f}"]
+        if mkt:
+            lines.append(not_now_line(mkt))
+        lines += [f"Valid   until {u['expiresTxt']}", f"Why     {why}"]
     if off:
         lines.append(f"Prices are broker-adjusted (feed {off:+.2f}); check your platform.")
     return title, "\n".join(lines)
