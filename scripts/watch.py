@@ -120,9 +120,18 @@ def hourly(seen):
                       f"target {s['tp'] + o:.5g} | formed {s['time']:%a %H:%M} UTC", flush=True)
 
 
+def start_hour(seen, now):
+    """The hour counted as already scanned when the watcher starts. It scans when the hour changes, so a
+    restart after :00 (the Monitor is renewed every 30 minutes) would skip that hour's scan, and with it the
+    SETUP line, even though the alert run still sends the setup. Whether the hour was scanned is kept in
+    `seen` under "_scanned", so a restart scans an hour that nobody has scanned yet and not one that is done."""
+    h = now.floor("h")
+    return h if seen.get("_scanned") == h.isoformat() else h - pd.Timedelta(hours=1)
+
+
 def main():
     fired, seen, sent = jload(FIRED, {}), jload(SEEN, {}), jload(DISPATCHED, {})
-    last_hour = pd.Timestamp.now(tz="UTC").floor("h")
+    last_hour = start_hour(seen, pd.Timestamp.now(tz="UTC"))
     while True:
         cfg = jload(RULES, None)
         if cfg:
@@ -132,6 +141,7 @@ def main():
         if now.floor("h") > last_hour and now.minute >= 3:
             last_hour = now.floor("h")
             hourly(seen)
+            seen["_scanned"] = last_hour.isoformat()
             SEEN.write_text(json.dumps(seen))
             now = pd.Timestamp.now(tz="UTC")
         # Start the alert run as soon as this hour's candle is closed and scanned (about :04). The job
