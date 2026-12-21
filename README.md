@@ -213,6 +213,67 @@ signal candle closes (1 and 5 minutes tell the same story). Nothing was tuned: t
   by grade A+ +0.06R, A +0.18R, B +0.03R, C -0.04R (better for the higher grades, small samples); by year -0.09R to +0.28R.
 * Not covered: news, discretionary reading of the lower charts, gold and indices at real-time prices, the Dow.
 
+### Why the lower charts lose, and every fix tried (21 Dec 2026)
+The model's win rate on the lower charts sits below the win rate those charts need. Is there a rule that lifts it to the level that pays after
+the spread? `python scripts/ltf_market_proof.py rows.csv --delay 3 --charts docs` prints the tables below; the extra studies are
+`scripts/ltf_candidates.py` with `scripts/ltf_candidates_report.py`, and `scripts/ltf_london_sweep.py`. Same data, costs and conventions as above.
+
+![Win rate against the win rate needed](docs/ltf_win_rate_vs_needed.png)
+![Average R per trade as the spread grows](docs/ltf_net_r_vs_spread.png)
+
+Model on the lower chart, market order 3 minutes after the signal, only trades whose spread is at most 15% of the stop (the model's best case):
+
+| Chart | Trades | Win | Needed to break even | Average R before spread | After spread | 95% range after spread |
+|---|--:|--:|--:|--:|--:|---|
+| 1m | 5,864 | 36% | 41% | -0.02 | **-0.12** | -0.15 to -0.09 |
+| 3m | 3,605 | 37% | 42% | -0.01 | **-0.10** | -0.14 to -0.06 |
+| 5m | 2,652 | 38% | 43% | -0.03 | **-0.11** | -0.17 to -0.06 |
+| 10m | 1,779 | 38% | 43% | -0.04 | **-0.12** | -0.18 to -0.06 |
+| 15m | 1,314 | 35% | 42% | -0.11 | **-0.19** | -0.25 to -0.11 |
+
+Taking every signal instead, the win rates are 32%, 36%, 36%, 37% and 36% and they need 61%, 48%, 46%, 44% and 43% (spread 47%, 22%, 17%, 10%
+and 8% of the median stop; 89%, 69%, 55%, 30% and 18% of signals have a spread above 15% of the stop).
+
+* Before the spread the average trade is about zero (-0.11R to +0.10R across the charts and sets), so there is little for a better entry to keep.
+  In the best-case set the spread takes 0.08R to 0.10R of every trade, and 0R or less is left even with a free spread (second chart). Over every
+  signal the average spread is 1.35R on 1m (median 0.46R, because most stops are tiny), 0.34R on 3m, 0.23R on 5m, 0.13R on 10m and 0.10R on 15m.
+* It loses in 6 or 7 of 7 years, in 6 to 9 of 9 markets and at every entry delay (1, 3 and 5 minutes).
+* Stress tests do not change the sign (average R after spread, best-case set, 1m / 3m / 5m / 10m / 15m): counting every ambiguous 1-minute bar
+  as a win -0.12 / -0.10 / -0.11 / -0.12 / -0.18; as half a win -0.12 / -0.10 / -0.11 / -0.12 / -0.18; swing length 8 -0.12 / -0.10 / -0.18 / -0.20 / -0.12;
+  swing length 13 -0.12 / -0.14 / -0.18 / -0.13 / -0.05; stop of at least 1 ATR -0.13 / -0.14 / -0.12 / -0.11 / -0.18.
+* **The win rate is a dial, not a goal.** Same entries and stops, only the target distance changed (5m chart, best-case set):
+
+  | Target | Win | Needed | Net R |
+  |---|--:|--:|--:|
+  | model's own (nearest liquidity) | 38% | 43% | -0.12 |
+  | fixed 0.5R | 66% | 73% | -0.10 |
+  | fixed 1R | 48% | 54% | -0.11 |
+  | fixed 2R | 30% | 34% | -0.12 |
+  | fixed 3R | 21% | 24% | -0.12 |
+  | the mirror trade (stop at the model's target, target at its stop) | 60% | 62% | -0.04 |
+
+  A near target gives a win rate of 66% and needs 73%; a far one gives 21% and needs 24%. The gap, and the result, stay where they were
+  (every chart: -0.06R to -0.22R). A strategy that "raises the win rate to the required level" by moving targets changes nothing.
+* **Rules tried on the model's own trades** (all fixed before the run): daily trend agrees, 15-minute trend agrees, both (the 4-timeframe stack),
+  volatility above or below normal, sweep plus displacement, change of character only, discount/premium, kill zone plus grade A or better, grade
+  A+ only. Of 53 slices of 30+ trades one has an average above zero (10m, volatility above normal, +0.03R, range -0.13 to +0.18, negative in 2020-23),
+  none has a 95% range above zero. The closest to break-even are kill-zone grade-A-or-better trades on 1m (win 40% against 41% needed, -0.02R,
+  range -0.09 to +0.06) and 3m (41% against 42%, -0.03R, range -0.14 to +0.08): break-even, indistinguishable from zero, not profit.
+* **The mirror trade** wins 59% to 64% of the time. On 15m it is +0.03R after the spread (range -0.01 to +0.07, 64% against 63% needed) because the
+  model's own gross there is -0.11R; on 1m to 10m it is -0.04R to -0.05R. One slice of 40, and it contradicts the thesis, so it is a note, not a plan.
+* **A different strategy: the London sweep of the Asian range** (`ltf_london_sweep.py`, rules fixed before the run): the Asian range (00:00-07:00 UTC)
+  is swept in the 07:00-10:00 window, the first close back inside the range on a 1, 5 or 15 minute chart triggers a market order 3 minutes later,
+  stop beyond the sweep, target the far end ("full") or the middle ("half") of the range. 6 variants, 9 markets, 36,828 trade rows: win 15% (full)
+  or 30% to 31% (half) against 17% to 20% and 34% to 37% needed, average R before the spread -0.01 to +0.03, after it -0.06R to -0.09R in the best-case
+  set (-0.14R to -0.19R every trade), negative in both 2020-23 and 2024-26 in all six; 5m/full is negative in 8 of 9 markets (NAS100 +0.02R).
+* In this section's lower-chart studies more than 100 variants and slices were tried and none has a 95% range above zero after the spread. With
+  that many tries one or two positive-looking slices are expected by luck, so a single one would be a lead for new data, never an edge.
+* **Account type:** the cost table assumes about 0.8 pips on EURUSD. Entering the 1H setups at market (B0, EXECUTE NOW) is +0.08R with a free spread,
+  +0.04R as modelled, 0.00R at twice the table and -0.04R at three times, so it only works if the broker's real spread is not much wider than the
+  table. Check it in the platform's Market Watch.
+
+Backtests showed no proven edge; this is a demo-account experiment, not advice.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).

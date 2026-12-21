@@ -43,6 +43,11 @@ DELAYS = (1, 3, 5)
 MIN = 60_000_000_000
 BIG = 10 ** 9
 P1H = Params()
+# Stress-test switches; the defaults are the original, pessimistic and untuned set-up.
+SAMEBAR = os.environ.get("SAMEBAR", "loss")     # 1-minute bar touching stop AND target: loss (default), win (best case), half (50/50)
+PARTS = os.environ.get("PARTS", "all")          # "A" = only the model on the lower charts (skips the 1H set-up variants)
+SWING = int(os.environ.get("SWING", "3"))       # swing length (bars each side) for the model on the lower charts
+MINRISK = float(os.environ.get("MINRISK", "0.3"))   # smallest stop, in ATR, the model on the lower charts accepts
 
 
 def ns(idx):
@@ -59,6 +64,9 @@ def walk(l, h, c, i0, e, s_, t, maxlen):
     ks = ks[0] if len(ks) else BIG
     kt = kt[0] if len(kt) else BIG
     if ks < BIG and ks <= kt:
+        if ks == kt and SAMEBAR != "loss":          # ambiguous bar: only tick data could say who came first
+            rr = (t - e) / (e - s_)
+            return ("win", rr, i0 + int(kt)) if SAMEBAR == "win" else ("half", 0.5 * rr - 0.5, i0 + int(kt))
         return "loss", -1.0, i0 + int(ks)
     if kt < BIG:
         return "win", (t - e) / (e - s_), i0 + int(kt)
@@ -104,7 +112,7 @@ def run(sym):
     # ---------------- A: the whole model on the 1/3/5/10/15 minute chart ----------------------------
     for tf in TFS:
         df = m1 if tf == "1m" else resample(m1, tf)
-        p = Params(ltf=tf, htf="4h", confirm_htf="1h")
+        p = Params(ltf=tf, htf="4h", confirm_htf="1h", swing_len=SWING, min_risk_atr=MINRISK)
         ts = ns(df.index)
         maxlen = p.max_hold * TFMIN[tf]
         for s in detect_setups(df, p):
@@ -137,6 +145,12 @@ def run(sym):
                     continue
                 rec("A", tf, d, s, sg, i0, res, s["atr"], T)
         del df
+
+    if PARTS == "A":
+        df = pd.DataFrame(rows)
+        sk = pd.DataFrame([dict(sym=sym, model=k[0], tf=k[1], delay=k[2], why=k[3], n=v) for k, v in skips.items()])
+        print(f"{sym}: {len(df)} trades, {time.time() - t0:.0f}s", flush=True)
+        return df, sk
 
     # ---------------- 1H setup, then a lower-timeframe trigger -------------------------------------
     h1 = resample(m1, "1h")
