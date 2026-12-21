@@ -325,6 +325,31 @@ Bracket trades, best case, target 1x the stop (3.4 million simulated trades over
 
 Backtests showed no proven edge; this is a demo-account experiment, not advice.
 
+### A "TJR-style" New York-open model, rebuilt from the lesson titles (21 Dec 2026)
+
+The 55-lesson "Boot Camp" playlist by TJR was dissected and backtested. YouTube shows this server a bot wall (video pages redirect to a CAPTCHA), so **the videos were not read**; only the playlist page, with the lesson titles, could be fetched. The titles split into 20 lessons on mindset, 14 on chart-reading building blocks (candles, trends, break of structure, liquidity, fair value gaps, order blocks, equilibrium) and 21 on the plan (execution, daily bias, news data, stops, targets, lot size, backtesting, recaps). `scripts/tjr_style_study.py` tests the sequence those titles describe. It is a reconstruction, not a transcript of the course, and every rule was written down before the first run:
+
+| Step | Rule |
+|---|---|
+| Pool | overnight range (17:00 ET to 08:00 ET), or the previous day's high and low if the overnight session has not taken it |
+| Sweep | first 1- or 5-minute bar, 08:00-11:00 ET, that trades beyond the pool (high above = sell, low below = buy) |
+| Shift | a close beyond the last swing before the sweep extreme, by 11:30 ET |
+| Gap | newest fair value gap in that leg (at least 0.10 ATR of the trigger chart); no gap, no trade |
+| Entry | limit order, live 3 minutes after the shift bar closes, at the gap edge or middle; lives 60 minutes |
+| Stop / target | sweep extreme or far edge of the gap, +/- 0.1 ATR(1H); 2R, 3R, or the far end of the pool |
+| Filters | optional 4H trend agreement; optional discount (buys) / premium (sells) half of the leg; stop 0.3-4 ATR(1H) |
+
+![Every version of the rules after the spread](docs/tjr_style_variants_vs_spread.png)
+
+Nine markets, Jan 2020 - Nov 2026, 1-minute bid bars, spread charged (`COSTS`), one setup per market, pool and chart per day:
+
+- **Headline** (named before the first run: overnight pool, 5m chart, gap edge, swing stop, 2R target, 4H trend): 919 trades, win 14.3% against 17.4% needed, **0.00R before the spread and -0.07R after** (95% range -0.15 to 0.00); -0.03R in 2020-23 and -0.12R in 2024-26. Best-case set (spread at most 15% of the stop): 839 trades, win 13.7% against 15.3% needed, -0.04R (range -0.12 to +0.03).
+- **All versions:** 89 versions with at least 100 trades; 6 are above zero after the spread (best +0.08R), none has a 95% range wholly above zero, 1 is positive in both halves, 34 are positive before the spread. Best-case set: 77 versions, 6 above zero (best +0.28R on 109 trades, range -0.07 to +0.66, and -0.02R in 2024-26).
+- **Selection test:** the five versions with the best 2020-23 result averaged +0.09R then and -0.15R in 2024-26; the average version went from -0.17R to -0.12R. The ranking in the two halves is almost unrelated (rank correlation 0.16). Nothing that looked good persisted.
+- **Stress tests** (headline, every trade): order live at once -0.07R; swings of 5 bars -0.07R; swings of 8 bars -0.07R.
+- **By market** (headline): gold +0.21R on 93 trades (range -0.02 to +0.44; -0.19R in 2025 and -0.10R in 2026), USDJPY +0.07, NAS100 +0.03, EURUSD +0.02, GBPUSD -0.02, USDCAD -0.16, AUDUSD -0.20, USDCHF -0.22, NZDUSD -0.36. One market in nine looking this good happens by luck about one time in three.
+- **Not tested:** the daily bias read from news data (CPI and PPI lessons) and weekly analysis, which are judgement calls; order-block entries; partial profits and break-even; higher-timeframe key levels; a news filter; US30 (no data). The rules need checking against the transcripts of the execution, daily-bias, taking-profit and stop-loss lessons.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).
