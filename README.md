@@ -128,6 +128,31 @@ larger than any before-cost result. No variant was positive after costs in both 
 2025–2026; the few positive pieces were 30 to 140 trades, too few to trust. The news filter cannot be
 backtested here (no historical calendar), so it is not in these numbers.
 
+### 1-minute execution with 15m confluence (21 Dec 2026)
+Question: do market entries on the 1-minute chart, with 15-minute break of structure and fair value gap as confluence, beat
+the resting limit order? `python scripts/dl1m.py data1m EURUSD,...` then `python scripts/topdown_1m.py EURUSD,... 1 out.csv`.
+HistData 1-minute bars, Jan 2020 to Nov 2026, 9 markets (no Dow), 3,393 setups of the 1H model (every grade), costs included.
+Entries use one pre-set rule each (nothing tuned): "tight stop" = beyond the last 2 hours' low or high, never wider than the
+setup's stop; "15m confluence" = a 15m close beyond the previous 8 bars' range plus an unfilled 15m gap of 0.1 ATR or more,
+both in the last 2 hours; "1m trigger" = a 1m close beyond the last 10 bars within 60 minutes of the signal; all need 1R or
+more to the target at the entry price.
+
+| variant (order sent 1 minute after the signal) | trades | win rate | before costs | after costs | 2020-24 | 2025-26 |
+|---|---:|---:|---:|---:|---:|---:|
+| limit at the order block (today) | 1,331 | 22% | -0.09R | -0.18R | -0.14R | -0.29R |
+| market at signal, setup's own stop | 599 | 45% | +0.09R | +0.05R | +0.06R | +0.02R |
+| market, tight 2h stop | 1,331 | 34% | -0.04R | -0.13R | -0.13R | -0.13R |
+| + 15m BoS and FVG confluence | 1,014 | 35% | -0.03R | -0.12R | -0.11R | -0.15R |
+| + 1m break trigger | 1,085 | 32% | -0.04R | -0.13R | -0.10R | -0.20R |
+| 1m trigger, 1m-swing stop | 2,459 | 24% | -0.04R | -0.25R | -0.25R | -0.25R |
+
+* Only 22% of setups still offer 1R or more at the market price right after the signal; the rest (the usual "it left without us"
+  cases) have most of the move already behind them.
+* Market at signal with the setup's stop: +0.05R a trade, 95% interval -0.05R to +0.15R (5-minute delay), sign flips between
+  years and markets. Not distinguishable from zero. The tighter 15m/1m versions lose in both halves; spread is 0.09R a
+  trade on a 2h stop and 0.20R on a 1m-swing stop.
+* This tests mechanical rules only. Discretionary reading of the 15m and 1m charts is not covered.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).
