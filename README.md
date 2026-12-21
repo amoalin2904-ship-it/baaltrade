@@ -274,6 +274,57 @@ and 8% of the median stop; 89%, 69%, 55%, 30% and 18% of signals have a spread a
 
 Backtests showed no proven edge; this is a demo-account experiment, not advice.
 
+### Scalping: seven classic rules, held 1 minute to 4 hours (21 Dec 2026)
+Question: does any classic scalping rule earn more than the spread? `DATA1M=... python scripts/scalp_study.py all out.pkl`, then
+`python scripts/scalp_study.py report out.pkl` (tables) or `... chart out.pkl docs` (the chart). Same 1-minute data (9 markets, 2020-2026) and cost
+table as above. Seven signals, fixed before the run, each followed and faded: break of the 20-bar high/low (1m, 5m), 2-sigma Bollinger excursion
+(1m, 5m), opening-range breakout (first 15 minutes after the 08:00 London and 09:30 New York opens, DST-aware), trend pullback to the 20 EMA (5m)
+and a news-like spike bar (1m). Entry at the next minute's open (auto-execution) or 3 minutes later (a person); stop 1 five-minute ATR, target 0.5,
+1 or 2 ATR, 30 minute time stop, one position per market at a time. "Best case" keeps only signals whose spread is at most 15% of the stop.
+
+![The shorter the trade, the more often you have to be right](docs/scalp_accuracy_vs_hold.png)
+
+What the spread demands, EURUSD at 0.8 pip round trip (win rate needed to break even):
+
+| Stop | Spread as share of stop | Target 0.5x stop | Target 1x | Target 2x |
+|--:|--:|--:|--:|--:|
+| 3 pips | 27% | 84% | 63% | 42% |
+| 5 pips | 16% | 77% | 58% | 39% |
+| 8 pips | 10% | 73% | 55% | 37% |
+| 12 pips | 7% | 71% | 53% | 36% |
+
+Bracket trades, best case, target 1x the stop (3.4 million simulated trades over all cells; 19.5 million over every signal):
+
+| Signal | Trades | Win (follow) | Needed | After spread | Win (fade) | Needed | After spread |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| Break of the 20-bar high/low, 1m | 187,262 | 43% | 50% | **-0.12R** | 45% | 49% | **-0.08R** |
+| Break of the 20-bar high/low, 5m | 58,081 | 44% | 50% | **-0.12R** | 45% | 50% | **-0.08R** |
+| 2-sigma Bollinger excursion, 1m | 154,853 | 43% | 50% | **-0.12R** | 44% | 49% | **-0.08R** |
+| 2-sigma Bollinger excursion, 5m | 44,384 | 45% | 51% | **-0.11R** | 45% | 50% | **-0.09R** |
+| Opening-range breakout | 8,074 | 48% | 52% | **-0.09R** | 46% | 52% | **-0.11R** |
+| Trend pullback to the 20 EMA, 5m | 65,052 | 43% | 49% | **-0.10R** | 44% | 49% | **-0.10R** |
+| News-like spike bar, 1m | 36,643 | 47% | 53% | **-0.12R** | 48% | 53% | **-0.10R** |
+
+* **No cell pays.** Of 42 bracket cells (7 signals x follow/fade x 3 targets) none has an average above zero after the spread: -0.07R to -0.15R in the
+  best case, -0.24R to -0.52R over every signal (spread averages 0.36R of the stop there). Target 0.5x wins 62-66% but needs 72-73%; 1x wins 43-48% and needs
+  49-53%; 2x wins 17-27% and needs 21-31%. The win rate is a dial: moving the target moves the win rate and the win rate needed together.
+* **The signals move price by less than the spread.** After a signal the average move with it is between -0.08 and +0.08 ATR over 63 signal x holding-time cells
+  (1 minute to 4 hours), against a spread of 0.10-0.11 ATR in the best case: none is above zero after the spread (-0.03 to -0.19 ATR followed; the best faded
+  cell is -0.03 ATR). Closest: opening-range breakout held 60 minutes (+0.064 ATR against 0.098, net -0.03 ATR, range -0.09 to +0.03, +0.02 in 2020-23 and
+  -0.10 in 2024-26) and the 5m pullback held 4 hours (+0.075 against 0.107).
+* **The shorter the trade, the more often you must be right.** To cover the spread the direction call must be right 68% of the time over 1 minute, 59% over 5,
+  54% over 30, 53% over 1 hour and 51% over 4 hours (best case). The best of the 14 signal directions manages 51-53% at every holding time (the best of 14, so
+  flattering).
+* **Speed is not the problem.** Entering 3 minutes late gives -0.101R against -0.102R on time, because there is no fast edge to lose. Edges that decay in
+  seconds (order flow, news reaction, quote latency) cannot be seen in 1-minute bars; this study says nothing about them.
+* 18 of the 42 best-case cells have a slightly positive result before the spread (up to +0.04R). The least bad (spike fade, 2x target) would need a
+  spread of about 35% of the table (roughly 0.3 pip all-in on EURUSD), which retail accounts do not offer.
+* Not covered: real spreads, which widen at news and the rollover (so real results are worse), slippage, sub-minute data, order flow, and a news calendar.
+  The GitHub alert pipeline (hourly schedule, often delayed by many minutes) and a person acting on a Telegram message (a minute or more) cannot scalp
+  in any case; only an expert advisor with auto-execution could, and these tests give it nothing to automate.
+
+Backtests showed no proven edge; this is a demo-account experiment, not advice.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).
