@@ -2,6 +2,7 @@
 
 Notifiers are picked from environment variables:
   Telegram : TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  Groups   : TELEGRAM_GROUP_CHAT_ID (optional, comma-separated) gets the same messages as TELEGRAM_CHAT_ID
   Email    : SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASS, ALERT_EMAIL_TO
   Always   : printed to the console
 """
@@ -129,8 +130,9 @@ class Email:
 def notifiers_from_env() -> list:
     out = [Console()]
     e = os.environ
-    if e.get("TELEGRAM_BOT_TOKEN") and e.get("TELEGRAM_CHAT_ID"):
-        out.append(Telegram(e["TELEGRAM_BOT_TOKEN"], e["TELEGRAM_CHAT_ID"]))
+    if e.get("TELEGRAM_BOT_TOKEN"):
+        ids = [e.get("TELEGRAM_CHAT_ID", "")] + e.get("TELEGRAM_GROUP_CHAT_ID", "").split(",")
+        out += [Telegram(e["TELEGRAM_BOT_TOKEN"], c) for c in dict.fromkeys(x.strip() for x in ids) if c]
     if all(e.get(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS", "ALERT_EMAIL_TO")):
         out.append(Email(e["SMTP_HOST"], e.get("SMTP_PORT", "587"), e["SMTP_USER"],
                          e["SMTP_PASS"], e["ALERT_EMAIL_TO"]))

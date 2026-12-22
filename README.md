@@ -423,6 +423,10 @@ python -m smc_scanner alert --loop --min-grade B --ltf 15m --htf 1h --every 15
 Channels (set as environment variables, or as GitHub secrets for the workflow):
 * Telegram: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (create a bot with @BotFather, message it once,
   then read your chat id from `https://api.telegram.org/bot<TOKEN>/getUpdates`).
+* Telegram group (optional): add the bot to the group, run the **Telegram group id** workflow from the
+  Actions tab (it sends the group's id to your own chat, not to the public log), then add the secret
+  `TELEGRAM_GROUP_CHAT_ID`. The group gets exactly the same messages as you, lot sizes included;
+  several groups are separated by commas.
 * Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `ALERT_EMAIL_TO`
   (Gmail: smtp.gmail.com, 587, and an App Password).
 
