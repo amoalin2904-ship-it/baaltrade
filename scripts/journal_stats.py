@@ -48,9 +48,20 @@ def summary(df):
     return out
 
 
-def checkpoints(s):
+def spread_check(df, stop_points=72.0):
+    """Average spread over all journal days (trade or not) as R on the backtest's typical NAS100 stop."""
+    sp = pd.to_numeric(df.get("spread_points"), errors="coerce").dropna()
+    return len(sp), (float(sp.mean()) if len(sp) else np.nan), (float(sp.mean() / stop_points) if len(sp) else np.nan)
+
+
+def checkpoints(s, days=None):
     n = s.get("n", 0)
     msgs = []
+    if days is not None and days[0] >= 10:
+        k, mean, r = days
+        msgs.append(f"{k} journal days with a spread written down: average {mean:.1f} points = {r:.3f}R on a 72-point stop: "
+                    + ("ABOVE the 0.10R limit (about 7 points): the plan as written cannot work on this account at this stop size." if r > 0.10
+                       else "within the 0.10R limit."))
     if n >= 10:
         c = s.get("cost_r", np.nan)
         flag = "ABOVE the 0.10R limit: the plan as written cannot work at this stop size on this account" if np.isfinite(c) and c > 0.10 \
@@ -64,17 +75,20 @@ def checkpoints(s):
         msgs.append("100 trades reached: live needs the 95% range wholly above zero (lower end now "
                     f"{lo:+.2f}R: {'passes' if lo > 0 else 'fails'}) and 90% or more trades that followed the plan "
                     f"(now {s['adherence']:.0f}%: {'passes' if s['adherence'] >= 90 else 'fails'}).")
-    if not msgs:
-        msgs.append(f"{n} trades so far; the first checkpoint is at 10.")
+    if n < 10 and not msgs:
+        msgs.append(f"{n} trades so far; the first trade checkpoint is at 10 (the spread check needs 10 journal days with a spread written down).")
     return msgs
 
 
-def show(s):
+def show(s, days=None):
     print(f"days logged {s['days']}, trade days {s['trade_days']}")
     if s["no_trade_reasons"]:
         print("no-trade days by reason: " + ", ".join(f"{k} {v}" for k, v in s["no_trade_reasons"].items()))
     if not s.get("n"):
         print("no trades yet")
+        for m in checkpoints(s, days):
+            print("*", m)
+        print("\nBacktests showed no proven edge; this is a demo-account experiment, not advice.")
         return
     lo, hi = s["range"]
     rng = f"(95% range {lo:+.2f} to {hi:+.2f}R)" if np.isfinite(lo) else "(95% range needs 5+ trades)"
@@ -88,7 +102,7 @@ def show(s):
         if g:
             print(f"by {col}: " + ", ".join(f"{k} {m:+.2f}R ({n})" for k, (n, m) in g.items()))
     print()
-    for m in checkpoints(s):
+    for m in checkpoints(s, days):
         print("*", m)
     print("\nBacktests showed no proven edge; this is a demo-account experiment, not advice.")
 
@@ -96,4 +110,5 @@ def show(s):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    show(summary(pd.read_csv(sys.argv[1])))
+    journal = pd.read_csv(sys.argv[1])
+    show(summary(journal), spread_check(journal))

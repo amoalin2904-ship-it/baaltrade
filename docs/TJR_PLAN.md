@@ -4,7 +4,7 @@ Built from the ten Boot Camp lessons you pasted (trading plan, putting the piece
 
 > **Read this first.**
 > 1. The written rules are his. My coded version of them lost money over seven years and nine markets (-0.18R per trade after the spread, 95% range -0.34 to 0.00, 336 trades; none of 573 versions beat the spread with confidence). The rules alone carry no proven edge. His real trading also contains judgement the code cannot copy, and this test is how we find out whether *your* reading of them adds something.
-> 2. A few weeks of one trade a day on one instrument is roughly 5 to 15 trades. That cannot show whether the plan makes money (see section 7). What it *can* show: whether the rules are clear enough that I would draw the same setup from your screenshots, what spread and slippage really cost on your IC Markets demo, and whether you can follow the plan without bending it.
+> 2. By the coded rules a setup that meets every condition shows up on NAS100 about once in nine sessions, so a month of this routine is **about 2 to 5 trades** (a looser reading of the rules will find more, which is itself worth learning). That cannot show whether the plan makes money (see section 7). What it *can* show: whether the rules are clear enough that I would draw the same setup from your screenshots, what spread and slippage really cost on your IC Markets demo, and whether you can follow the plan without bending it.
 > 3. Demo account only. Backtests showed no proven edge; this is a demo-account experiment, not advice.
 
 **Phone cards:** [before the open](tjr_card_before_open.png) and [in the window](tjr_card_in_window.png). **Journal:** [template](tjr_journal_template.csv), scored with `python scripts/journal_stats.py my_journal.csv`. **Homework pack:** [40 NAS100 examples](tjr_target_practice_nas100.pdf).
@@ -123,7 +123,8 @@ By my coded rules NAS100 produced a plan-style trade (daily bias, order block or
 
 **Checkpoints.**
 - **Every trade:** did the setup meet every written rule? (I review the screenshots.) Two plan breaks in a week: no trading for the rest of that week, review.
-- **After 10 trades or 6 weeks, whichever comes first:** compare against the backtest numbers above (how often it triggers, typical stop, real spread cost in R, how often T1 is hit). If your real spread-plus-slippage cost per trade is above 0.10R, the plan as written cannot work on this account at this stop size.
+- **After 10 journal days (no trades needed):** the spread you wrote down at the open, average it. As a share of the typical 72-point NAS100 stop it must be under 0.10R, which is **about 7 points**; if it is above, the plan as written cannot work on this account at this stop size. Also count how many days had a plan-valid setup against the backtest's one in nine.
+- **After 10 trades:** compare against the backtest numbers above (typical stop, real spread-plus-slippage cost in R, how often T1 is hit, how often a setup appears).
 - **After 30 trades:** if the average is below -0.3R, stop and rethink. Do not conclude anything positive.
 - **Going to a live account** needs, at the very least, 100 demo trades, an average whose 95% range is above zero after costs, and 90% or more of trades marked "followed the plan". Nothing in the first month changes that.
 - **Do not change a rule mid-test.** Write each idea in the journal ("change next version") and test it afterwards, the way he tells you to journal each confluence set for a fixed period before judging it.

@@ -28,6 +28,18 @@ def test_summary_counts_and_averages():
 
 def test_checkpoint_before_first_checkpoint_and_empty_journal():
     s = J.summary(pd.read_csv(io.StringIO(CSV)))
-    assert "first checkpoint is at 10" in J.checkpoints(s)[0]
+    assert "first trade checkpoint is at 10" in J.checkpoints(s)[0]
     empty = J.summary(pd.read_csv(io.StringIO(CSV.split("\n")[0] + "\n")))
     assert empty["trade_days"] == 0
+
+
+def test_spread_check_uses_all_days_and_flags_a_wide_spread():
+    rows = ["date,spread_points,result_R_after_costs"] + [f"2026-12-{d:02d},{sp},"
+                                                      for d, sp in zip(range(1, 13), [2, 2, 3, 2, 12, 11, 12, 10, 12, 11, 12, 12])]
+    df = pd.read_csv(io.StringIO("\n".join(rows)))
+    k, mean, r = J.spread_check(df)
+    assert k == 12 and abs(mean - sum([2, 2, 3, 2, 12, 11, 12, 10, 12, 11, 12, 12]) / 12) < 1e-9
+    msgs = J.checkpoints(J.summary(df), (k, mean, r))
+    assert any("ABOVE the 0.10R limit" in m for m in msgs)
+    narrow = df.assign(spread_points=2.0)
+    assert any("within the 0.10R limit" in m for m in J.checkpoints(J.summary(narrow), J.spread_check(narrow)))
