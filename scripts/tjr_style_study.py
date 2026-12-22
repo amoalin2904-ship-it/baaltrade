@@ -5,8 +5,12 @@
 
 NOT checked against the videos: YouTube shows this server a bot wall, so the rules below are a reconstruction of the
 sequence the Boot Camp lessons are named after (liquidity -> break of structure -> fair value gap -> daily bias ->
-stop / target), not a transcript of what is taught.  Every rule was written down BEFORE the first run and is not tuned
-afterwards.  All variants are reported, good or bad.
+stop / target), not a transcript of what is taught.  Every rule was written down BEFORE the first run.  All variants
+are reported, good or bad.
+
+SUPERSEDED by scripts/tjr_rules_study.py, which codes ten of the lessons themselves.  One fix was made after the first
+run, found with the coin-flip control built for that script: a limit order is skipped when the market is already at or
+through its price when it goes live (it had been "filled" at a price that no longer existed).
 
  pool      "ovn": high / low of 17:00 ET the day before -> 08:00 ET (Asia + London).  "pd": the previous day's high / low
            (17:00 ET to 17:00 ET), used only if the overnight session has not already taken it.
@@ -212,7 +216,7 @@ def run(sym):
                     for sp in STOPS:
                         st = ext_v - BUF * a1h if sp == "swing" else g_bot - BUF * a1h
                         risk = P - st
-                        if not (MIN_RISK * a1h <= risk <= MAX_RISK * a1h) or oo[i_o] <= st:
+                        if not (MIN_RISK * a1h <= risk <= MAX_RISK * a1h) or oo[i_o] <= P:     # market already at or through the limit: cannot rest
                             continue
                         for tg in TARGETS:
                             tp = far if tg == "liq" else P + (2.0 if tg == "2R" else 3.0) * risk
@@ -334,7 +338,7 @@ def chart(path, outdir):
     ax.tick_params(length=0)
     ax.set_xlabel("Average result per trade after the spread (R, the amount risked)", fontsize=9.4)
     above = int((s.lo > 0).sum())
-    fig.text(0.05, 0.968, f"None of {n} versions of the rules\nbeats the spread", fontsize=14.2, color=INK, ha="left", va="top", linespacing=1.2)
+    fig.text(0.05, 0.968, f"None of {n} versions of the rules\nreliably beats the spread", fontsize=14.2, color=INK, ha="left", va="top", linespacing=1.2)
     fig.text(0.05, 0.875, textwrap.fill(f"Each line is one version: 1- or 5-minute chart, gap edge or middle, two stop styles, three "
                                         f"targets, with or without the 4H trend and the discount rule. Dot = average, line = 95% range. "
                                         f"{above} of {n} have a range wholly above zero.", 72),
