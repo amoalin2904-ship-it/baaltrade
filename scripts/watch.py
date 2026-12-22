@@ -3,16 +3,16 @@
 
     ALERT <id> <sym> <kind> <dir> <level>: <note> | hit <price> at <HH:MM> UTC
     SETUP <sym> <DIR> <grade> <score> entry <e> stop <s> target <t> | formed <time>
-    GHFAIL <slot>: <why>      (the hourly GitHub alert run could not be started)
+    GHFAIL <slot>: <why>      (the half-hourly GitHub alert run could not be started)
 
 Reads out/alerts.json (re-read when it changes), remembers fired alerts in out/fired.json.
 Gold is checked on GC=F plus the spot basis; NAS100/US30 on the real-time cash indices.
 
-Telegram timing: the alert job only reads CLOSED 1H candles, so it should run right after each close.
-GitHub's own cron is 20 to 55 minutes late, so this watcher starts the "SMC alerts" workflow itself as
-soon as it has scanned the new candle (about :04 each hour) and retries every minute if that fails.
-Setups and follow-ups then reach Telegram within a few minutes of the close. A duplicate run (the
-cron arriving later) is harmless; a missed hour is not.
+Telegram timing: the alert job rescans every 30 minutes (22 Dec 2026; it was hourly): at :05 and :35 by its
+own cron, but GitHub's cron is 20 to 55 minutes late, so this watcher starts the "SMC alerts" workflow itself
+3 minutes after every :00 and :30 and retries every minute if that fails. On the hour it first scans the new
+1H candle (so a SETUP line comes before the run). A duplicate run (the cron arriving later) is harmless, the
+job remembers what it has sent; a missed half hour is not.
 """
 import contextlib
 import io
@@ -35,6 +35,7 @@ RULES, FIRED, SEEN = OUT / "alerts.json", OUT / "fired.json", OUT / "seen.json"
 EVERY = 60
 REPO, WORKFLOW = "amoalin2904-ship-it/baaltrade", "455234884"
 DISPATCHED = OUT / "dispatched.json"
+SLOT_MIN = 30                      # minutes between alert runs
 
 
 def jload(path, default):
@@ -85,9 +86,21 @@ def gh(*args):
         return subprocess.CompletedProcess(args, 1, "", "timed out")
 
 
-def dispatch(sent, now):
-    """Start the alert workflow once per hour, right after the 1H candle has closed and been scanned."""
-    slot = now.floor("h").isoformat()
+def due(now, last_hour, sent):
+    """The half-hour slot an alert run is due for, or None. A run is due 3 minutes after each :00 and :30
+    (a 30-minute candle has closed by then); on the hour it also waits for this watcher's own 1H scan."""
+    if now.minute % SLOT_MIN < 3:
+        return None
+    slot = now.floor(f"{SLOT_MIN}min")
+    if slot.minute == 0 and now.floor("h") != last_hour:
+        return None
+    return None if sent.get("slot") == slot.isoformat() else slot
+
+
+def dispatch(sent, slot):
+    """Start the alert workflow for this half-hour slot."""
+    now = pd.Timestamp.now(tz="UTC")
+    slot = slot.isoformat()
     if sent.get("slot") == slot:
         return
     r = gh("api", "-X", "POST", f"repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches", "-f", "ref=main")
@@ -144,11 +157,12 @@ def main():
             seen["_scanned"] = last_hour.isoformat()
             SEEN.write_text(json.dumps(seen))
             now = pd.Timestamp.now(tz="UTC")
-        # Start the alert run as soon as this hour's candle is closed and scanned (about :04). The job
-        # reads the same Yahoo 1H bars this watcher just scanned, so a SETUP line here means it will
-        # send that setup. Retried every minute on failure; GHFAIL is printed after 5 failures.
-        if now.floor("h") == last_hour and now.minute >= 3 and sent.get("slot") != now.floor("h").isoformat():
-            dispatch(sent, now)
+        # Start the alert run for this half hour (about :03 and :33). On the hour the job reads the same
+        # Yahoo 1H bars this watcher just scanned, so a SETUP line here means it will send that setup.
+        # Retried every minute on failure; GHFAIL is printed after 5 failures.
+        slot = due(now, last_hour, sent)
+        if slot is not None:
+            dispatch(sent, slot)
             DISPATCHED.write_text(json.dumps(sent))
         time.sleep(EVERY)
 
