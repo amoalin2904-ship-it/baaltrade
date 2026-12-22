@@ -376,6 +376,32 @@ Backtests showed no proven edge; this is a demo-account experiment, not advice.
 
 Before the transcripts arrived, `scripts/tjr_style_study.py` tested a sequence rebuilt from the playlist titles (overnight-range sweep at the New York open, structure shift, fair value gap, limit entry, 2R / 3R / far-end targets, optional 4H trend and discount filters). With the marketable-order flaw fixed, its headline (overnight pool, 5m chart, gap edge, swing stop, 2R, 4H trend) is 849 trades, win 14.7% against 17.0% needed, +0.02R before the spread and **-0.05R after** (95% range -0.13 to +0.02). 87 versions with at least 100 trades: 4 above zero (best +0.08R), none wholly above zero. Chart: `docs/tjr_style_variants_vs_spread.png`.
 
+### The same model on 4-hour and daily charts (22 Dec 2026)
+
+The spread was the obvious suspect on the fast charts, so `scripts/htf_study.py` runs the scanner's own model (`detect_setups`, `backtest_symbol`, the COSTS table) on slower charts built from the same 1-minute data: 1h entries with 4h bias (the live setting), **4h entries with daily bias**, and **daily entries with weekly bias**. Bars roll at 17:00 New York time like MT5 and TradingView forex charts. The rules and the pass mark were written into the script before the first run (defaults as the headline; 48 variants per chart pair and market for sensitivity; a forward test is only justified if the headline's 95% range is above zero after the spread, positive in both halves and on at least six of nine markets, and it beats 95 of 100 shuffled histories).
+
+![The model on slower charts, real prices against day-shuffled prices](docs/htf_model_vs_shuffled.png)
+
+| Chart pair | Trades | Win rate (needed) | Per trade before the spread | After the spread (95% range) | 2020-23 / 2024-26 | Markets positive |
+|---|---|---|---|---|---|---|
+| 1h entries, 4h bias | 1,224 | 21.7% (26.7%) | -0.11R | **-0.20R** (-0.31 to -0.10) | -0.15R / -0.27R | 0 of 9 |
+| 4h entries, daily bias | 276 | 19.9% (24.9%) | -0.17R | **-0.21R** (-0.41 to +0.03) | -0.26R / -0.15R | 4 of 9 |
+| daily entries, weekly bias | 49 | 22.4% (24.9%) | -0.09R | **-0.10R** (-0.57 to +0.42) | -0.33R / +0.12R | 2 of 6 |
+
+"Markets positive" counts markets with at least five trades.
+
+- **The spread is not what holds it back on slower charts.** It costs 0.04R per trade at 4h and 0.015R at daily; the model is already below zero before it (-0.11R, -0.17R, -0.09R). Doubling the spread moves the 4h/daily headline from -0.21R to -0.25R.
+- **Every variant loses.** After the spread, 0 of 48 variants (1h/4h), 0 of 38 (4h/daily, at least 100 trades) and 0 of 10 (daily/weekly, at least 50 trades) average above zero; the best are -0.05R, -0.01R and -0.04R. Picking the five best on 2020-23 gave -0.01R then and -0.15R in 2024-26 (4h/daily: -0.03R then -0.14R).
+- **Shuffle control.** The order of whole trading days was shuffled (each day's moves stay together; drift and volatility unchanged; trends and swing structure across days destroyed) and the model re-run on 100 such histories. It averages -0.15R (1h/4h; middle 90% -0.21 to -0.07), -0.06R (4h/daily; -0.24 to +0.19) and -0.04R (daily/weekly; -0.51 to +0.40). The real results (-0.20R, -0.21R, -0.10R) are inside that range (the 1h/4h one at its lower edge): real prices give the model nothing that random-order days do not. Removing the markets' long-run drift gives -0.16R, -0.17R and -0.09R.
+- **4h/daily by market:** EURUSD +0.04R (33 trades), GBPUSD +0.21R (22), gold +0.10R (32), NAS100 +0.03R (37); USDJPY, NZDUSD and USDCAD -0.58R to -0.67R (23 to 37 each). Buys -0.33R, sells -0.07R. None of this survives the variant test above.
+- **The daily version barely trades:** 49 trades in seven years over nine markets (5 to 7 per market), so its 95% range is about +/-0.5R and it can neither confirm nor rule out a small edge. The looser 2-bar-swing version added for this reason does not trade more (47 trades, -0.08R); its 24 variants (13 to 71 trades each) scatter between -0.23R and +0.15R, which is noise at that size.
+- **Checks:** the setups found are identical with and without the future bars (12 of 12 cut-offs, three chart pairs, two markets); the repo's own UTC-aligned bars on the live setting give 1,218 trades at -0.19R against 1,224 at -0.20R here. HistData has a few weeks that start an hour early on Sunday; those minutes were folded into the Sunday bar.
+- **Not modelled:** swap (financing) on trades held for days (4h entries average 9 bars, about a day and a half; daily entries about ten trading days) and slippage.
+
+Run it: `DATA1M=<1-minute bar folder> python scripts/htf_study.py run out.pkl`, `... shuffle out_sh.pkl 100`, `... detrend out_dt.pkl`, then `python scripts/htf_study.py report out.pkl out_sh.pkl out_dt.pkl docs`.
+
+Backtests showed no proven edge; this is a demo-account experiment, not advice.
+
 ## Alerts
 Sends a message when a new setup forms (entry, stop, target, RR, why), then follow-ups when it
 fills, hits target, gets stopped, or is cancelled. Nothing is sent twice (`alerts_state.json`).
