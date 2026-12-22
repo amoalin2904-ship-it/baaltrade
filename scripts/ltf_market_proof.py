@@ -117,7 +117,7 @@ for tf in TFS:
     x = get("A", tf, capped=True)
     sens[tf] = [(x.r_gross - m * x.cost_r).mean() for m in MULT]
     print(f"| {tf} | " + " | ".join(pm(v) for v in sens[tf]) + " |")
-for m, tf, name in (("B0", "-", "1H setup, market at once (EXECUTE NOW)"), ("V0", "1h", "1H setup, limit (today's alerts)")):
+for m, tf, name in (("B0", "-", "1H setup, market at once (ENTER NOW)"), ("V0", "1h", "1H setup, limit (today's alerts)")):
     x = get(m, tf, 0 if m == "V0" else DELAY)
     sens[m] = [(x.r_gross - k * x.cost_r).mean() for k in MULT]
     print(f"| {name} | " + " | ".join(pm(v) for v in sens[m]) + " |")
@@ -200,7 +200,7 @@ if CHARTS:
     def tag(y, text, col, dy=0.0):
         ax.plot([3.07, 3.2], [y, y], color=col, lw=2.4, solid_capstyle="round", clip_on=False)
         ax.text(3.27, y + dy, textwrap.fill(text, 19), ha="left", va="center", fontsize=9.8, color=INK, linespacing=1.25)
-    tag(sens["B0"][-1], "1H setup, market at once (EXECUTE NOW)", BLUE)
+    tag(sens["B0"][-1], "1H setup, market at once (ENTER NOW)", BLUE)
     tag(np.mean([sens[t][-1] for t in TFS]), "Model on a 1, 3, 5, 10 or 15 minute chart (five lines)", GREY, 0.012)
     tag(sens["V0"][-1], "1H setup, limit order (today's alerts)", ORANGE, -0.065)
     ax.text(0.03, 0.012, "break-even", ha="left", va="bottom", fontsize=9.5, color=INK2)

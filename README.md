@@ -268,7 +268,7 @@ and 8% of the median stop; 89%, 69%, 55%, 30% and 18% of signals have a spread a
   set (-0.14R to -0.19R every trade), negative in both 2020-23 and 2024-26 in all six; 5m/full is negative in 8 of 9 markets (NAS100 +0.02R).
 * In this section's lower-chart studies more than 100 variants and slices were tried and none has a 95% range above zero after the spread. With
   that many tries one or two positive-looking slices are expected by luck, so a single one would be a lead for new data, never an edge.
-* **Account type:** the cost table assumes about 0.8 pips on EURUSD. Entering the 1H setups at market (B0, EXECUTE NOW) is +0.08R with a free spread,
+* **Account type:** the cost table assumes about 0.8 pips on EURUSD. Entering the 1H setups at market (B0, ENTER NOW) is +0.08R with a free spread,
   +0.04R as modelled, 0.00R at twice the table and -0.04R at three times, so it only works if the broker's real spread is not much wider than the
   table. Check it in the platform's Market Watch.
 
@@ -320,7 +320,7 @@ Bracket trades, best case, target 1x the stop (3.4 million simulated trades over
 * 18 of the 42 best-case cells have a slightly positive result before the spread (up to +0.04R). The least bad (spike fade, 2x target) would need a
   spread of about 35% of the table (roughly 0.3 pip all-in on EURUSD), which retail accounts do not offer.
 * Not covered: real spreads, which widen at news and the rollover (so real results are worse), slippage, sub-minute data, order flow, and a news calendar.
-  The GitHub alert pipeline (hourly schedule, often delayed by many minutes) and a person acting on a Telegram message (a minute or more) cannot scalp
+  The GitHub alert pipeline (30-minute schedule, often delayed by many minutes) and a person acting on a Telegram message (a minute or more) cannot scalp
   in any case; only an expert advisor with auto-execution could, and these tests give it nothing to automate.
 
 Backtests showed no proven edge; this is a demo-account experiment, not advice.
@@ -427,7 +427,7 @@ Channels (set as environment variables, or as GitHub secrets for the workflow):
   (Gmail: smtp.gmail.com, 587, and an App Password).
 
 24/7 without your computer: push this folder to a GitHub repository, add the secrets under
-Settings → Secrets and variables → Actions; `.github/workflows/alerts.yml` runs every hour.
+Settings → Secrets and variables → Actions; `.github/workflows/alerts.yml` runs every 30 minutes (every hour until 22 Dec 2026).
 
 Reminder: the backtests above found no edge in taking every signal. Treat alerts as a
 shortlist to judge yourself.
@@ -445,18 +445,52 @@ is the slip as text. If rendering fails the plain-text alert is sent instead.
 * Locally: `python scripts/markup.py` (map of all markets + alert levels), `python scripts/slip.py XAUUSD`
   (full rescan + slip), `python scripts/watch.py` (price-level watcher).
 
-### EXECUTE NOW (market-order view)
+### ENTER NOW (market-order view)
 Every new-setup alert is still a limit order at the order block. When the price right now still pays at least `min_rr` (1:1) from the same stop
-and target, the alert is headed `[A+ 90] SELL USDJPY - EXECUTE NOW at market  1:1.9` and starts with the market order: price, stop, target, lots for
+and target, the alert is headed `[A+ 90] SELL USDJPY - ENTER NOW at market  1:1.9` and starts with the market order: price, stop, target, lots for
 1% risk, "skip it if price is already beyond ...", and the limit order as the alternative. When it does not, the normal limit alert gets one
 extra line, e.g. `Market  not now: only 1:0.4 left from here (needs 1:1) - keep the limit`. The rules (`smc_scanner/execnow.py`): the quote must
-be at most 3 minutes old, price between stop and target, reward at least 1R from here, stop no more than 4 ATR away.
+be at most 5 minutes old (15 for gold and the index futures, see below), price between stop and target, reward at least 1R from here, stop no more than 4 ATR away.
 
 * Gold has no real-time quote here (Yahoo's spot gold ticker has no data and the futures feed runs about 10 minutes late), and NAS100/US30 only have
-  one while their cash market is open (14:30-21:00 UTC). Those alerts say "price feed is N min old" instead of EXECUTE NOW. An FXCM feed would fix it.
-* EXECUTE NOW is the B0 case above: about +0.04R a trade, not distinguishable from zero. It tells you the entry is still valid by the model's
+  one while their cash market is open (14:30-21:00 UTC). Until 22 Dec 2026 those alerts said "price feed is N min old" instead of ENTER NOW. Since
+  then a quote up to 15 minutes old is accepted for them and the alert adds `Quote   11 min old (delayed feed): enter only if your platform shows A to B`:
+  check your platform's price is inside that band before you click. An FXCM feed would fix it properly.
+* ENTER NOW is the B0 case above: about +0.04R a trade, not distinguishable from zero. It tells you the entry is still valid by the model's
   rules, not that the trade has an edge.
 * Test messages from the workflow (`test: true`) start with `TEST - NOT A SIGNAL, DO NOT TRADE`.
+
+### Every 30 minutes, with lower-chart ENTER NOW (22 Dec 2026)
+The alert job now runs every 30 minutes (cron at :05 and :35; the price watcher starts it at :03 and :33 because GitHub's own cron arrives late).
+After the 1H check it looks on the 1, 5 and 15 minute charts for an entry inside every 1H setup that is still alive
+(`smc_scanner/ltf_entry.py`; `python -m smc_scanner alert --no-ltf` switches it off). The rules were written down before the first replay and are not tuned:
+
+* **alive**: the setup formed in the last 24 hours and price has not touched its 1H stop or its target.
+* **anchor**: the minute price first traded back to the order block (a *pullback*), or, if it has not, the close of the 1H signal candle (a *continuation*).
+* **trigger**: the first candle after the anchor that closes beyond the highest high (long) or lowest low (short) of the previous 10 / 12 / 8 candles of the
+  1m / 5m / 15m chart, within 60 / 60 / 120 minutes of the anchor. Only finished candles count.
+* **stop**: beyond the lowest low since the anchor and the candles that made the break, plus 0.05 ATR; never wider than the 1H stop; never closer than ten
+  spreads (a closer stop only adds cost: with no edge a trade costs spread / stop). **Target**: the 1H target.
+* **ENTER NOW** is sent when the trigger is at most 40 minutes old, the price right now still pays at least 1R from that stop, and it is at least ten spreads from the stop.
+  One alert per setup and one lower-chart trade per market at a time. A later scan follows it up (target, stop, or 36 hours) with a running record, which is how it gets judged forward.
+* The message says the trigger, the stop, lots for 1% risk, "skip it if price is already beyond ...", whether your 1H limit order is still waiting (cancel it) or already filled (this replaces it, do not double up), and the spread as a share of the stop.
+
+Replay on the 1-minute history (`scripts/ltf_replay.py`: the same `scan` and `market_view` as the alert job, run at the same :03 and :33 moments on candles that had finished by then,
+market order 5 minutes after the alert, stop first when a 1-minute bar touches both, costs from the same spread table; Jan 2020 to Nov 2026, 9 markets, no US30):
+
+| | trades | win | net R per trade (95% range) | same entries, 1H stop | same entries, opposite direction |
+|---|---|---|---|---|---|
+| **The rule as it runs** (spread floor of 10 spreads, checked at the price you trade at) | 1,011 (2.8 a week) | 28% | **-0.11R (-0.21 to -0.00)** | -0.07R | -0.04R |
+| first run: the 15% spread floor checked only at the trigger candle | 2,077 | 23% | -0.34R (-0.47 to -0.21) | -0.07R | -0.32R |
+| by chart (rule as it runs): 1m / 5m / 15m | 690 / 162 / 159 | 29 / 20 / 34% | -0.08 / -0.28 / -0.06R | | |
+| by type: continuation / pullback | 815 / 196 | 29 / 25% | -0.12 / -0.03R | | |
+
+What that says: **no edge.** The entries do no better than the same entries in the opposite direction (-0.04R), and the net result is about what the spread costs (0.07R a trade
+at ten spreads from the stop). The first run shows why the floor matters: a stop a few pips from the price makes the spread 0.3R of every trade (-0.34R), and the opposite direction lost just as much (-0.32R).
+Entering 3 minutes after the alert instead of 5 gives the same (-0.11R on 1,092 trades). Not in the replay: gold, NAS100 and US30 prices run about 10 minutes late live (the replay uses real-time bars), the
+GitHub cron's own delays, real spreads (the table is a guess; widening at news and the rollover makes it worse), slippage, and the news calendar (not read; skip the minutes around red-folder news yourself).
+
+Backtests showed no proven edge; this is a demo-account experiment, not advice.
 
 ### Market brief: everything the model is thinking, on Telegram
 

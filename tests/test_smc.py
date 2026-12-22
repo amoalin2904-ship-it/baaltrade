@@ -360,7 +360,7 @@ def test_every_signal_message_starts_with_its_grade_and_c_grade_exists():
     assert "C" in seen and not P.require_sweep and P.min_score == 40
 
 
-# ---------------------------------------------------------------- EXECUTE NOW (market-order view)
+# ---------------------------------------------------------------- ENTER NOW (market-order view)
 def test_market_view_geometry_and_skip_price():
     from smc_scanner.execnow import market_view
     # long: stop 1.0990, target 1.1040; reward:risk from the price now must be at least 1
@@ -406,8 +406,8 @@ def test_new_setup_message_says_execute_now_only_when_the_market_still_pays():
     m.update(lots=0.37, risk_gbp=1000.0)
     tag = f"[{s['grade']} {s['score']}] "
     title, body = new_setup_message("EURUSD", s, px, P, 0.0, m)
-    assert title.startswith(tag) and "EXECUTE NOW" in title and " LIMIT " not in title
-    assert "EXECUTE NOW - " in body and f"{now:.5f}" in body and "Lots    0.37" in body
+    assert title.startswith(tag) and "ENTER NOW" in title and " LIMIT " not in title
+    assert "ENTER NOW - " in body and f"{now:.5f}" in body and "Lots    0.37" in body
     assert "Skip it if price is already" in body and "Or wait:" in body and "LIMIT" in body
     assert not any(ch in title + body for ch in "<>&")        # Telegram parses these messages as HTML
     # not worth it now: the plain limit alert plus one line saying why
@@ -436,11 +436,11 @@ def test_check_attaches_the_market_view_and_never_loses_the_alert(monkeypatch, c
     attach = []
     msgs = check(cut, P, {}, "B", attach=attach, live=lambda sym: (now, 0.5), **kw)
     title, body = msgs[0]
-    assert "EXECUTE NOW" in title and attach[0][2]["mkt"]["ok"] and attach[0][2]["mkt"]["lots"] > 0
+    assert "ENTER NOW" in title and attach[0][2]["mkt"]["ok"] and attach[0][2]["mkt"]["lots"] > 0
     # the same market view feeds the photo caption, which must stay inside Telegram's 1000 characters
     html, pick = build_page("EURUSD", attach[0][2], cut, P)
     t2, b2 = slip_text("EURUSD", pick, 0.0, attach[0][2]["mkt"])
-    assert t2.startswith(f"[{s0['grade']} {s0['score']}] ") and "EXECUTE NOW" in t2 and "Lots" in b2
+    assert t2.startswith(f"[{s0['grade']} {s0['score']}] ") and "ENTER NOW" in t2 and "Lots" in b2
     assert len(f"<b>{t2}</b>\n<pre>{b2}</pre>") <= 1000 and not any(ch in t2 + b2 for ch in "<>&")
     t3, b3 = slip_text("EURUSD", pick, 0.0, dict(attach[0][2]["mkt"], ok=False, reason="only 1:0.4 left"))
     assert " LIMIT " in t3 and "Market  not now: only 1:0.4 left" in b3 and "Lots" in b3
@@ -507,6 +507,6 @@ def test_run_wires_live_quotes_into_the_alert(monkeypatch, capsys, tmp_path):
         now, pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=1), now, now))
     for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_HOST"):
         monkeypatch.delenv(k, raising=False)
-    alerts.run(lambda: cut, P, str(tmp_path / "state.json"), "C", loop=False, every_min=60)
+    alerts.run(lambda: cut, P, str(tmp_path / "state.json"), "C", loop=False, every_min=60, ltf=False)
     out = capsys.readouterr().out
-    assert "EXECUTE NOW at market" in out and "checked 1 markets, 1 alert(s)" in out
+    assert "ENTER NOW at market" in out and "checked 1 markets, 1 alert(s)" in out

@@ -52,6 +52,19 @@ def fetch_yahoo(ticker: str, ltf: str) -> pd.DataFrame:
     return df
 
 
+def fetch_m1(ticker: str, period: str = "5d") -> pd.DataFrame:
+    """1-minute bars from Yahoo, newest included. The last row can be the minute still forming: callers
+    that need finished bars drop it themselves (see ltf.closed_m1)."""
+    import yfinance as yf
+
+    raw = yf.Ticker(ticker).history(period=period, interval="1m", auto_adjust=False)
+    if raw is None or raw.empty:
+        raise RuntimeError(f"no 1-minute data returned for {ticker}")
+    raw.columns = [c.lower() for c in raw.columns]
+    raw.index = pd.to_datetime(raw.index, utc=True)
+    return _clean(raw)
+
+
 # Broker names for the same market (file names are matched case-insensitively by prefix,
 # so suffixes like EURUSD.m, EURUSDm, EURUSD_M15 are fine).
 ALIASES = {

@@ -169,6 +169,8 @@ def main(argv=None):
     ap.add_argument("--min-grade", default="C", choices=["A+", "A", "B", "C"],
                     help="alert: lowest grade to alert on (default C, so every grade)")
     ap.add_argument("--state", default="alerts_state.json", help="alert: file remembering sent alerts")
+    ap.add_argument("--no-ltf", action="store_true",
+                    help="alert: skip the lower-chart (1m/5m/15m) ENTER NOW step")
     ap.add_argument("--test", action="store_true",
                     help="alert: send one sample image alert (replay of a past setup) to verify Telegram")
     ap.add_argument("--notes", default=os.environ.get("SMC_NOTES", ""),
@@ -183,7 +185,7 @@ def main(argv=None):
     if a.cmd == "alert":
         from .alerts import run
         quiet = lambda: _quiet(load_data, a, p)  # noqa: E731
-        run(quiet, p, a.state, a.min_grade, a.loop, a.every, a.test)
+        run(quiet, p, a.state, a.min_grade, a.loop, a.every, a.test, ltf=not a.no_ltf)
         return
     data = load_data(a, p)
     if not data:

@@ -18,7 +18,7 @@ import requests
 
 from .config import Params, price_decimals
 from .engine import simulate
-from .execnow import execute_lines, market_view, not_now_line
+from .execnow import age_limit, execute_lines, market_view, not_now_line
 from .smc import detect_setups
 
 GRADES = {"A+": 3, "A": 2, "B": 1, "C": 0}
@@ -148,11 +148,11 @@ def _terms(off: float) -> str:
 
 
 def new_setup_message(sym: str, s: dict, price: float, p: Params, off: float = 0.0, mkt: dict | None = None):
-    """`mkt` (from market_view, broker terms) adds the market-order view: EXECUTE NOW when the trade still
+    """`mkt` (from market_view, broker terms) adds the market-order view: ENTER NOW when the trade still
     pays at least min_rr from the price right now, otherwise a one-line 'not now' with the reason."""
     arrow = "BUY" if s["direction"] == "LONG" else "SELL"
     go = bool(mkt and mkt.get("ok"))
-    title = (f"[{s['grade']} {s['score']}] {arrow} {sym} - EXECUTE NOW at market  1:{mkt['rr']:.1f}" if go
+    title = (f"[{s['grade']} {s['score']}] {arrow} {sym} - ENTER NOW at market  1:{mkt['rr']:.1f}" if go
              else f"[{s['grade']} {s['score']}] {arrow} LIMIT {sym}  1:{s['rr']:.1f}")
     why = [s["kind"]]
     if s["swept"]:
@@ -214,7 +214,7 @@ def market_now(sym: str, s: dict, p: Params, off: float, live, rates: dict) -> d
             q = None
     price, age = q if q else (s["entry"] + off, None)
     m = market_view(s["direction"], s["entry"] + off, s["sl"] + off, s["tp"] + off, price, s["atr"],
-                    p.min_rr, p.max_risk_atr, age)
+                    p.min_rr, p.max_risk_atr, age, max_age_min=age_limit(sym))
     if m["ok"]:
         m.update(ticket_dist(sym, m["risk"], m["reward"], rates))
     return m
@@ -227,7 +227,7 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
     New setups are reported only if formed in the last `lookback` bars and still waiting.
     `offs` shifts prices into broker terms (gold, NAS100, US30), as the chart images already are.
     `live` (optional) is a function sym -> (live price in broker terms, quote age in minutes) or None; with
-    it, a new setup whose market order is still worth at least min_rr gets the EXECUTE NOW text."""
+    it, a new setup whose market order is still worth at least min_rr gets the ENTER NOW text."""
     msgs = []
     rates = _rates(data)
     first_run = not state
@@ -361,7 +361,17 @@ def send_test(data: dict, p: Params, notifiers: list):
         raise RuntimeError("chart image could not be rendered (text alert sent instead)")
 
 
-def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min: int, test: bool = False):
+def yahoo_m1(sym: str):
+    """1-minute bars of a market from Yahoo (futures for gold and the indices, as the 1H candles are)."""
+    from .config import universe
+    from .data import fetch_m1
+    return fetch_m1(universe(True)[sym], "5d")
+
+
+def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min: int, test: bool = False,
+        ltf: bool = True, get_m1=None):
+    """One alert run (or a loop of them). `ltf` adds the lower-chart ENTER NOW step (ltf_entry.py);
+    `get_m1(sym)` supplies the 1-minute bars for it (default: Yahoo)."""
     notifiers = notifiers_from_env()
     names = [type(n).__name__ for n in notifiers]
     print(f"alerts -> {', '.join(names)} | {p.ltf}/{p.htf} | min grade {min_grade} | "
@@ -375,9 +385,16 @@ def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min:
             data = load()
             state = load_state(state_path)
             attach, offs = [], _offsets()
-            msgs = check(data, p, state, min_grade, attach=attach, offs=offs, live=live_quotes(offs))
+            live = live_quotes(offs)
+            msgs = check(data, p, state, min_grade, attach=attach, offs=offs, live=live)
             imgs = (_images(attach, data, p, offs) if any(hasattr(n, "send_photo") for n in notifiers)
                     else {})
+            if ltf:                       # attached images are indexed by position, so these go after them
+                try:
+                    from .ltf_entry import check_ltf
+                    msgs += check_ltf(data, p, state, min_grade, offs, get_m1 or yahoo_m1, live)
+                except Exception as e:  # noqa: BLE001  (the 1H alerts above must still be sent)
+                    print(f"[ltf] failed: {e}", flush=True)
             for i, (title, body) in enumerate(msgs):
                 for n in notifiers:
                     try:
