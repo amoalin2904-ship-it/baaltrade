@@ -127,6 +127,17 @@ class Email:
             s.send_message(msg)
 
 
+def announce(text: str, notifiers: list) -> bool:
+    """Send a plain message to every chat (a line holding only --- starts a new message).
+    False if any chat did not get one."""
+    ok = True
+    for part in text.replace("\r", "").split("\n---\n"):
+        for n in notifiers:
+            if part.strip() and hasattr(n, "send_text"):
+                ok &= bool(n.send_text(part.strip()))
+    return ok
+
+
 def notifiers_from_env() -> list:
     out = [Console()]
     e = os.environ
@@ -260,7 +271,7 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
                     state[k] = "open"  # already running when alerts started: track silently
                 continue
             prev = state[k]
-            if status != prev and status in STATUS_TEXT:
+            if prev != "stood_down" and status != prev and status in STATUS_TEXT:
                 msgs.append(update_message(sym, s, status, r.get("r"), off))
                 state[k] = status
     # forget old, finished entries
@@ -269,6 +280,30 @@ def check(data: dict, p: Params, state: dict, min_grade: str = "B",
     for k in [k for k in state if k.split("|")[2] < cutoff]:
         del state[k]
     return msgs
+
+
+def paused_until() -> pd.Timestamp | None:
+    """SMC_PAUSED_UNTIL (a UTC time) while it is still in the future: no scanning and no signals until then."""
+    v = os.environ.get("SMC_PAUSED_UNTIL", "").strip()
+    if not v:
+        return None
+    t = pd.Timestamp(v)
+    t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+    return t if pd.Timestamp.now(tz="UTC") < t else None
+
+
+def stand_down(state: dict) -> list[str]:
+    """Drop every signal still waiting or running, so nothing more is sent about it. Returns what was dropped."""
+    dropped = []
+    for k, v in state.items():
+        if isinstance(v, dict):
+            if v.get("status") == "open":
+                v["status"] = "stood_down"
+                dropped.append(f"{k} (lower chart, open)")
+        elif v in ("pending", "open"):
+            state[k] = "stood_down"
+            dropped.append(f"{k} ({v})")
+    return dropped
 
 
 def load_state(path: str) -> dict:
@@ -380,6 +415,14 @@ def run(load, p: Params, state_path: str, min_grade: str, loop: bool, every_min:
           f"min RR {p.min_rr}", flush=True)
     if test:
         send_test(load(), p, notifiers)
+        return
+    until = paused_until()
+    if until is not None:
+        state = load_state(state_path)
+        dropped = stand_down(state)
+        save_state(state_path, state)
+        print(f"paused until {until:%a %d %b %H:%M} UTC, no signals. Dropped: {', '.join(dropped) or 'nothing'}",
+              flush=True)
         return
     while True:
         started = time.time()

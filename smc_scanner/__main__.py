@@ -141,9 +141,10 @@ def _quiet(fn, *args):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="smc_scanner",
                                  description="Smart Money Concepts scanner: FX majors, Gold, NAS100, US30")
-    ap.add_argument("cmd", choices=["scan", "backtest", "demo", "alert", "brief"],
+    ap.add_argument("cmd", choices=["scan", "backtest", "demo", "alert", "brief", "announce"],
                     help="scan = live setups; backtest = historical test; demo = offline backtest on synthetic "
-                         "data; alert = setup alerts; brief = chart + the model's read for every market, to chat")
+                         "data; alert = setup alerts; brief = chart + the model's read for every market, to chat; "
+                         "announce = send the text in SMC_ANNOUNCE to the chats")
     ap.add_argument("--ltf", default="1h", help="entry timeframe: 5m 15m 30m 1h 2h 4h (default 1h)")
     ap.add_argument("--htf", default="4h", help="bias timeframe: 1h 2h 4h 1d (default 4h)")
     ap.add_argument("--min-rr", type=float, default=Params.min_rr,
@@ -177,6 +178,14 @@ def main(argv=None):
                     help="brief: your own read; a line 'XAUUSD: text' goes under that market's chart")
     a = ap.parse_args(argv)
     p = build_params(a)
+    if a.cmd == "announce":
+        from .alerts import announce, notifiers_from_env
+        text = os.environ.get("SMC_ANNOUNCE", "").strip()
+        notifiers = notifiers_from_env()
+        print(f"announce -> {', '.join(type(n).__name__ for n in notifiers)}", flush=True)
+        if not text or not announce(text, notifiers):
+            raise SystemExit("announcement not sent")
+        return
     if a.cmd == "brief":
         from .alerts import notifiers_from_env
         from .brief import run as run_brief

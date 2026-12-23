@@ -12,6 +12,10 @@ on:
         description: Send the market brief instead (a chart and the model's read for every market)
         type: boolean
         default: false
+      announce:
+        description: "Also send this text to the chats, as written"
+        type: string
+        default: ""
       notes:
         description: "Brief only, optional: your own read. A line 'XAUUSD: text' goes under that chart"
         type: string
@@ -33,11 +37,17 @@ jobs:
       SMC_GOLD_BASIS: ${{ vars.SMC_GOLD_BASIS || '-22.5' }}
       SMC_ACCOUNT_GBP: ${{ vars.SMC_ACCOUNT_GBP || '100000' }}
       SMC_RISK_PCT: ${{ vars.SMC_RISK_PCT || '1.0' }}
+      SMC_PAUSED_UNTIL: "2026-12-28T07:00:00Z"   # Christmas stand-down: no signals before this; remove to resume
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements.txt
+      - name: Send announcement
+        if: ${{ inputs.announce }}
+        env:
+          SMC_ANNOUNCE: ${{ inputs.announce }}      # passed as data, never spliced into the command
+        run: python -m smc_scanner announce
       - name: Restore alert memory
         if: ${{ !inputs.brief }}
         uses: actions/cache/restore@v4

@@ -511,3 +511,10 @@ Notes are passed to the job as data, never spliced into a command.
 `held.json` (repo root) describes trades you hold, in broker prices, e.g. `{"XAUUSD": {"dir": "SHORT", "entry": 3711.6,
 "sl": 3741.64, "tp": 3595.77, "lots": 0.43, "fill": "2026-12-15 13:16", "model_invalid": 3719.14}}`. Delete the entry when
 the trade is closed. Keep the repository private if you do not want those levels public.
+
+## Pausing and announcements
+
+- `SMC_PAUSED_UNTIL` in `.github/workflows/alerts.yml`: until that UTC time nothing is scanned and no signal is sent.
+  Signals still waiting or running are dropped, so nothing more is said about them. Remove the line to resume early.
+- Run the workflow with the `announce` input to send your own text to the chats (`---` on its own line starts a
+  second message).
